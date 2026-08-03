@@ -1,0 +1,6 @@
+{
+    "author": ["Brandjuh"],
+    "description": "A collection of cogs for Red-DiscordBot V3.",
+    "short": "CuffBotRed cogs for Red-DiscordBot V3.",
+    "install_msg": "Thanks for installing the CuffBotRed repository. Use `[p]cog list` to see the available cogs."
+}
