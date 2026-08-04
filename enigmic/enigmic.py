@@ -274,11 +274,20 @@ class Enigmic(commands.Cog):
             last = _parse_iso(game.last_action_at) or _parse_iso(game.started_at)
             if last is None or now - last < timedelta(minutes=timeout_minutes):
                 continue
-            log.info(
-                "Expiring inactive game %s (player %s, guild %s).",
-                game.game_id, user_id, guild_id,
-            )
             async with self._lock_for(key):
+                # Re-verify under the lock: the player may have acted (or the
+                # game may have ended / been replaced) while we waited.
+                if self._games.get(key) is not game:
+                    continue
+                if game.status is not GameStatus.ACTIVE:
+                    continue
+                last = _parse_iso(game.last_action_at) or _parse_iso(game.started_at)
+                if last is None or now - last < timedelta(minutes=timeout_minutes):
+                    continue
+                log.info(
+                    "Expiring inactive game %s (player %s, guild %s).",
+                    game.game_id, user_id, guild_id,
+                )
                 game.status = GameStatus.EXPIRED
                 await self._record_game_end(game, completed=False)
                 await self._discard_game(game, note="This case expired due to inactivity.")
@@ -298,8 +307,9 @@ class Enigmic(commands.Cog):
                 key = (guild_id, user_id)
                 game = self._games.pop(key, None)
                 if game is not None:
-                    self._registered_views.pop(game.game_id, None)
-                self._locks.pop(key, None)
+                    view = self._registered_views.pop(game.game_id, None)
+                    if view is not None:
+                        view.stop()
                 await self.config.member_from_ids(guild_id, user_id).clear()
         all_guilds = await self.config.all_guilds()
         for guild_id, data in all_guilds.items():
@@ -470,7 +480,10 @@ class Enigmic(commands.Cog):
         view = self._registered_views.pop(game.game_id, None)
         if view is not None:
             view.stop()
-        self._locks.pop(key, None)
+        # The lock entry is deliberately kept: popping it while another
+        # coroutine still waits on the old Lock object would let two critical
+        # sections run concurrently.  Locks are tiny and bounded by the
+        # number of distinct players, and the dict is dropped on cog unload.
         await self.config.member_from_ids(*key).active_game.set(None)
         if note and game.message_id:
             channel = self.bot.get_channel(game.channel_id)
@@ -532,13 +545,26 @@ class Enigmic(commands.Cog):
         return lines
 
     def _add_chunked_field(
-        self, embed: discord.Embed, name: str, lines: list[str]
+        self, embed: discord.Embed, name: str, lines: list[str],
+        *, max_fields: int = 3
     ) -> None:
+        """Add ``lines`` as one or more fields, respecting Discord's limits.
+
+        Individual lines are hard-sliced below the 1024-character field cap
+        and at most ``max_fields`` fields are emitted (custom cases can carry
+        arbitrarily long content; the full text is always available through
+        the ``enigmic board`` text fallback).
+        """
+        lines = [line[:997] + "..." if len(line) > 1000 else line for line in lines]
         chunk: list[str] = []
         length = 0
         part = 1
+        truncated = False
         for line in lines:
             if length + len(line) + 1 > 1000 and chunk:
+                if part >= max_fields:
+                    truncated = True
+                    break
                 embed.add_field(
                     name=name if part == 1 else f"{name} (cont.)",
                     value="\n".join(chunk),
@@ -549,9 +575,12 @@ class Enigmic(commands.Cog):
             chunk.append(line)
             length += len(line) + 1
         if chunk:
+            value = "\n".join(chunk)
+            if truncated:
+                value = value[:950] + "\n... (use the board command for the rest)"
             embed.add_field(
                 name=name if part == 1 else f"{name} (cont.)",
-                value="\n".join(chunk),
+                value=value,
                 inline=False,
             )
 
@@ -564,10 +593,10 @@ class Enigmic(commands.Cog):
             if started
             else "unknown"
         )
-        story = case.story if len(case.story) <= 1500 else case.story[:1497] + "..."
+        story = case.story if len(case.story) <= 1200 else case.story[:1197] + "..."
+        title = f"{case.title} ({case.difficulty.value}, {case.size}x{case.size})"
         embed = discord.Embed(
-            title=f"{case.title} ({case.difficulty.value}, "
-                  f"{case.size}x{case.size})",
+            title=title[:256],
             description=story,
             color=discord.Color.dark_teal(),
         )
@@ -594,6 +623,12 @@ class Enigmic(commands.Cog):
             text="Select a character, then use the buttons. "
                  "Every action also has an enigmic subcommand."
         )
+        # Final safety net for the 6000-character total embed limit.
+        while len(embed) > 5900 and len(embed.fields) > 1:
+            embed.remove_field(len(embed.fields) - 1)
+        if len(embed) > 5900 and embed.description:
+            overshoot = len(embed) - 5900
+            embed.description = embed.description[: max(0, len(embed.description) - overshoot - 3)] + "..."
         return embed
 
     async def _edit_game_message(
@@ -702,17 +737,46 @@ class Enigmic(commands.Cog):
         daily_date: str | None = None,
         case: Case | None = None,
     ) -> None:
-        guild = ctx.guild
-        error = await self._guild_ready(guild, ctx.channel.id)
+        # A slash invocation must be answered within Discord's response
+        # window; rendering the board can take longer, so defer first.
+        if ctx.interaction is not None and not ctx.interaction.response.is_done():
+            await ctx.defer()
+        await self._start_flow(
+            guild=ctx.guild,
+            channel=ctx.channel,
+            user=ctx.author,
+            send=ctx.send,
+            selector=selector,
+            mode=mode,
+            daily_date=daily_date,
+            case=case,
+        )
+
+    async def _start_flow(
+        self,
+        *,
+        guild: discord.Guild,
+        channel: discord.abc.Messageable,
+        user: discord.abc.User,
+        send,
+        selector: str | None,
+        mode: GameMode = GameMode.STANDARD,
+        daily_date: str | None = None,
+        case: Case | None = None,
+    ) -> None:
+        """Start a new game.  ``send`` is either ``ctx.send`` or
+        ``interaction.followup.send`` so buttons and commands share the flow."""
+        channel_id = getattr(channel, "id", 0)
+        error = await self._guild_ready(guild, channel_id)
         if error:
-            await ctx.send(error, ephemeral=True)
+            await send(error, ephemeral=True)
             return
 
-        key = (guild.id, ctx.author.id)
+        key = (guild.id, user.id)
         existing = self._games.get(key)
         if existing is not None and existing.status is GameStatus.ACTIVE:
-            view = ConfirmView(ctx.author.id)
-            prompt = await ctx.send(
+            view = ConfirmView(user.id)
+            prompt = await send(
                 "You already have an active case "
                 f"(**{existing.case_id}**). Abandon it and start a new one?",
                 view=view,
@@ -723,22 +787,27 @@ class Enigmic(commands.Cog):
             except discord.HTTPException:
                 pass
             if not view.value:
-                await ctx.send("Keeping your current case.", ephemeral=True)
+                await send("Keeping your current case.", ephemeral=True)
                 return
             async with self._lock_for(key):
-                existing.status = GameStatus.ABANDONED
-                await self._record_game_end(existing, completed=False)
-                await self._discard_game(
-                    existing, note="This case was abandoned for a new one."
-                )
+                # Re-check under the lock: the game may have ended while the
+                # confirmation prompt was open.
+                if self._games.get(key) is existing and (
+                    existing.status is GameStatus.ACTIVE
+                ):
+                    existing.status = GameStatus.ABANDONED
+                    await self._record_game_end(existing, completed=False)
+                    await self._discard_game(
+                        existing, note="This case was abandoned for a new one."
+                    )
 
         if case is None:
-            case = await self._pick_case_for_player(guild.id, ctx.author.id, selector)
+            case = await self._pick_case_for_player(guild.id, user.id, selector)
 
         game = ActiveGame(
             guild_id=guild.id,
-            channel_id=ctx.channel.id,
-            player_id=ctx.author.id,
+            channel_id=channel_id,
+            player_id=user.id,
             case_id=case.id,
             game_id=uuid.uuid4().hex,
             mode=mode,
@@ -749,14 +818,19 @@ class Enigmic(commands.Cog):
         async with self._lock_for(key):
             self._games[key] = game
             await self._save_game(game)
-        user_conf = self.config.user(ctx.author)
+        user_conf = self.config.user(user)
         await user_conf.total_started.set(await user_conf.total_started() + 1)
-        async with self.config.member(ctx.author).recent_case_ids() as recent:
+        async with self.config.member_from_ids(
+            guild.id, user.id
+        ).recent_case_ids() as recent:
             recent.append(case.id)
             del recent[:-10]
 
-        await self._post_game_message(game, case, ctx.channel)
+        await self._post_game_message(game, case, channel)
         await self._save_game(game)
+        await send(
+            f"Case started: **{case.title}** - good luck, detective!"
+        )
 
     async def _complete_game(self, game: ActiveGame, case: Case) -> discord.Embed:
         """Mark a game solved, record statistics, and build the result embed."""
@@ -907,16 +981,26 @@ class Enigmic(commands.Cog):
                 f"You have used all {limit} hints for this case."
             )
         geometry = self._geometry(case)
+        key = (game.guild_id, game.player_id)
+        # Snapshot the game under the lock so the solver thread never reads
+        # state that a concurrent action is mutating.
+        async with self._lock_for(key):
+            snapshot = ActiveGame.from_dict(game.to_dict())
         hint = await asyncio.to_thread(
             game_logic.compute_hint,
-            game,
+            snapshot,
             case,
             geometry,
             show_contradiction_details=guild_conf["hint_details"],
         )
         extra = ""
         if hint.kind in ("elimination", "forced", "reveal"):
-            async with self._lock_for((game.guild_id, game.player_id)):
+            async with self._lock_for(key):
+                if (
+                    self._games.get(key) is not game
+                    or game.status is not GameStatus.ACTIVE
+                ):
+                    raise InvalidMove("This case is no longer active.")
                 game.hints_used += 1
                 game.hint_history.append(
                     {"kind": hint.kind, "at": _now_iso(),
@@ -997,7 +1081,6 @@ class Enigmic(commands.Cog):
         view = self._registered_views.pop(game.game_id, None)
         if view is not None:
             view.stop()
-        self._locks.pop(key, None)
         await self.config.member_from_ids(*key).active_game.set(None)
         # Replace the board message controls with the completion embed.
         channel = self.bot.get_channel(game.channel_id)
@@ -1263,14 +1346,21 @@ class Enigmic(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         key = (game.guild_id, game.player_id)
         async with self._lock_for(key):
+            if (
+                self._games.get(key) is not game
+                or game.status is not GameStatus.ACTIVE
+            ):
+                await interaction.followup.send(
+                    "This case is no longer active.", ephemeral=True
+                )
+                return
             solved, feedback = await self._do_submit(game, case)
             if not solved:
                 await interaction.followup.send(feedback, ephemeral=True)
                 return
             embed = await self._finish_submission(game, case)
-        await interaction.followup.send(
-            embed=embed, view=NextCaseView(self, game.player_id)
-        )
+        view = NextCaseView(self, game.player_id)
+        view.message = await interaction.followup.send(embed=embed, view=view)
 
     async def _ui_abandon(
         self, interaction: discord.Interaction, game: ActiveGame, case: Case
@@ -1293,8 +1383,19 @@ class Enigmic(commands.Cog):
             await self._discard_game(game, note="This case was abandoned.")
 
     async def handle_next_case(self, interaction: discord.Interaction) -> None:
-        ctx = await commands.Context.from_interaction(interaction)
-        await self._do_start(ctx, None)
+        # Component interactions have no command, so Context.from_interaction
+        # is unusable here; drive the shared start flow directly.
+        await interaction.response.defer()
+        try:
+            await self._start_flow(
+                guild=interaction.guild,
+                channel=interaction.channel,
+                user=interaction.user,
+                send=interaction.followup.send,
+                selector=None,
+            )
+        except CaseNotFound as exc:
+            await interaction.followup.send(str(exc), ephemeral=True)
 
     async def handle_view_error(
         self, interaction: discord.Interaction, error: Exception
@@ -1317,6 +1418,7 @@ class Enigmic(commands.Cog):
         name="enigmic",
         aliases=["enigma", "crimepuzzle", "detective"],
         invoke_without_command=True,
+        fallback="help",
     )
     @commands.guild_only()
     async def enigmic(self, ctx: commands.Context) -> None:
@@ -1463,8 +1565,16 @@ class Enigmic(commands.Cog):
         if error:
             await ctx.send(error, ephemeral=True)
             return
+        if ctx.interaction is not None and not ctx.interaction.response.is_done():
+            await ctx.defer()
         key = (game.guild_id, game.player_id)
         async with self._lock_for(key):
+            if (
+                self._games.get(key) is not game
+                or game.status is not GameStatus.ACTIVE
+            ):
+                await ctx.send("This case is no longer active.", ephemeral=True)
+                return
             # Remove the old message if it still exists.
             if game.message_id is not None:
                 channel = self.bot.get_channel(game.channel_id)
@@ -1477,6 +1587,7 @@ class Enigmic(commands.Cog):
             await self._post_game_message(game, case, ctx.channel)
             game.last_action_at = _now_iso()
             await self._save_game(game)
+        await ctx.send("Your board has been reposted above.")
 
     @enigmic.command(name="board")
     @commands.guild_only()
@@ -1488,7 +1599,10 @@ class Enigmic(commands.Cog):
         except InvalidMove as exc:
             await ctx.send(str(exc), ephemeral=True)
             return
-        file, _filename = await self._render_file(game, case)
+        if ctx.interaction is not None and not ctx.interaction.response.is_done():
+            await ctx.defer()
+        async with self._lock_for((game.guild_id, game.player_id)):
+            file, _filename = await self._render_file(game, case)
         lines = [f"**{case.title}** ({case.difficulty.value}, "
                  f"{case.size}x{case.size})", "", "Characters:"]
         for character in case.characters:
@@ -1615,12 +1729,19 @@ class Enigmic(commands.Cog):
         key = (game.guild_id, game.player_id)
         try:
             async with self._lock_for(key):
+                if (
+                    self._games.get(key) is not game
+                    or game.status is not GameStatus.ACTIVE
+                ):
+                    await ctx.send("This case is no longer active.", ephemeral=True)
+                    return
                 solved, feedback = await self._do_submit(game, case)
                 if not solved:
                     await ctx.send(feedback)
                     return
                 embed = await self._finish_submission(game, case)
-            await ctx.send(embed=embed, view=NextCaseView(self, game.player_id))
+            view = NextCaseView(self, game.player_id)
+            view.message = await ctx.send(embed=embed, view=view)
         except InvalidMove as exc:
             await ctx.send(str(exc), ephemeral=True)
 
@@ -1840,18 +1961,21 @@ class Enigmic(commands.Cog):
             await ctx.send_help(ctx.command)
 
     @enigmicset.command(name="enabled")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_enabled(self, ctx: commands.Context, enabled: bool) -> None:
         """Enable or disable Enigmic on this server."""
         await self.config.guild(ctx.guild).enabled.set(enabled)
         await ctx.send(f"Enigmic is now {'enabled' if enabled else 'disabled'}.")
 
     @enigmicset.group(name="channel")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_channel(self, ctx: commands.Context) -> None:
         """Manage the channels where Enigmic may be played."""
         if ctx.invoked_subcommand is None:
             await ctx.send_help(ctx.command)
 
     @enigmicset_channel.command(name="add")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_channel_add(
         self, ctx: commands.Context, channel: discord.TextChannel
     ) -> None:
@@ -1864,6 +1988,7 @@ class Enigmic(commands.Cog):
         await ctx.send(f"Enigmic is now allowed in {channel.mention}.")
 
     @enigmicset_channel.command(name="remove")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_channel_remove(
         self, ctx: commands.Context, channel: discord.TextChannel
     ) -> None:
@@ -1876,6 +2001,7 @@ class Enigmic(commands.Cog):
         await ctx.send(f"{channel.mention} removed from the allowed channels.")
 
     @enigmicset_channel.command(name="list")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_channel_list(self, ctx: commands.Context) -> None:
         """List the allowed channels."""
         channels = await self.config.guild(ctx.guild).allowed_channels()
@@ -1888,12 +2014,14 @@ class Enigmic(commands.Cog):
         )
 
     @enigmicset.command(name="hints")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_hints(self, ctx: commands.Context, enabled: bool) -> None:
         """Enable or disable hints."""
         await self.config.guild(ctx.guild).hints_enabled.set(enabled)
         await ctx.send(f"Hints are now {'enabled' if enabled else 'disabled'}.")
 
     @enigmicset.command(name="hintlimit")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_hintlimit(self, ctx: commands.Context, number: int) -> None:
         """Set the maximum hints per case (0 = unlimited)."""
         if number < 0 or number > 50:
@@ -1906,6 +2034,7 @@ class Enigmic(commands.Cog):
         )
 
     @enigmicset.command(name="hintautoplace")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_hintautoplace(
         self, ctx: commands.Context, enabled: bool
     ) -> None:
@@ -1916,6 +2045,7 @@ class Enigmic(commands.Cog):
         )
 
     @enigmicset.command(name="hintdetails")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_hintdetails(
         self, ctx: commands.Context, enabled: bool
     ) -> None:
@@ -1926,6 +2056,7 @@ class Enigmic(commands.Cog):
         )
 
     @enigmicset.command(name="feedback")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_feedback(self, ctx: commands.Context, mode: str) -> None:
         """Set submission feedback: generic, count, or detailed."""
         try:
@@ -1937,6 +2068,7 @@ class Enigmic(commands.Cog):
         await ctx.send(f"Submission feedback set to '{parsed.value}'.")
 
     @enigmicset.command(name="timeout")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_timeout(self, ctx: commands.Context, minutes: int) -> None:
         """Set the inactivity timeout for games, in minutes (0 = never)."""
         if minutes < 0 or minutes > 60 * 24 * 30:
@@ -1950,6 +2082,7 @@ class Enigmic(commands.Cog):
         )
 
     @enigmicset.command(name="timezone")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_timezone(self, ctx: commands.Context, tz: str) -> None:
         """Set the IANA timezone used for daily cases (e.g. Europe/Amsterdam)."""
         try:
@@ -1964,6 +2097,7 @@ class Enigmic(commands.Cog):
         await ctx.send(f"Daily timezone set to {tz}.")
 
     @enigmicset.command(name="daily")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_daily(self, ctx: commands.Context, enabled: bool) -> None:
         """Enable or disable the daily case."""
         await self.config.guild(ctx.guild).daily_enabled.set(enabled)
@@ -1972,6 +2106,7 @@ class Enigmic(commands.Cog):
         )
 
     @enigmicset.command(name="showsettings")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_showsettings(self, ctx: commands.Context) -> None:
         """Show the current Enigmic settings for this server."""
         conf = await self.config.guild(ctx.guild).all()
@@ -2018,12 +2153,14 @@ class Enigmic(commands.Cog):
     # -- custom case management ----------------------------------------- #
 
     @enigmicset.group(name="case")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case(self, ctx: commands.Context) -> None:
         """Manage custom cases."""
         if ctx.invoked_subcommand is None:
             await ctx.send_help(ctx.command)
 
     @enigmicset_case.command(name="list")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case_list(self, ctx: commands.Context) -> None:
         """List every case with its source and enabled state."""
         disabled = set(await self.config.guild(ctx.guild).disabled_case_ids())
@@ -2045,6 +2182,7 @@ class Enigmic(commands.Cog):
             await ctx.send(page)
 
     @enigmicset_case.command(name="info")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case_info(self, ctx: commands.Context, case_id: str) -> None:
         """Show details about one case."""
         try:
@@ -2074,6 +2212,7 @@ class Enigmic(commands.Cog):
         await ctx.send(embed=embed)
 
     @enigmicset_case.command(name="import")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case_import(
         self, ctx: commands.Context, attachment: discord.Attachment
     ) -> None:
@@ -2134,6 +2273,7 @@ class Enigmic(commands.Cog):
         await ctx.send(f"Case `{case.id}` (**{case.title}**) imported successfully.")
 
     @enigmicset_case.command(name="export")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case_export(
         self, ctx: commands.Context, case_id: str
     ) -> None:
@@ -2150,6 +2290,7 @@ class Enigmic(commands.Cog):
         await ctx.send(f"Case `{case_id}`:", file=file)
 
     @enigmicset_case.command(name="validate")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case_validate(
         self, ctx: commands.Context, case_id: str
     ) -> None:
@@ -2182,6 +2323,7 @@ class Enigmic(commands.Cog):
             await ctx.send(summary, file=file)
 
     @enigmicset_case.command(name="remove")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case_remove(
         self, ctx: commands.Context, case_id: str
     ) -> None:
@@ -2212,6 +2354,7 @@ class Enigmic(commands.Cog):
         await ctx.send(f"Custom case `{case_id}` removed.")
 
     @enigmicset_case.command(name="enable")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case_enable(
         self, ctx: commands.Context, case_id: str
     ) -> None:
@@ -2224,6 +2367,7 @@ class Enigmic(commands.Cog):
         await ctx.send(f"Case `{case_id}` enabled.")
 
     @enigmicset_case.command(name="disable")
+    @commands.admin_or_permissions(manage_guild=True)
     async def enigmicset_case_disable(
         self, ctx: commands.Context, case_id: str
     ) -> None:

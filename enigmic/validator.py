@@ -30,6 +30,14 @@ from .solver import SolverResult, SolverStatus, solve
 
 _SNAKE_CASE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
+#: Maximum identifier length.  Character IDs become Discord select-option
+#: values (hard limit 100), so identifiers are capped comfortably below.
+MAX_ID_LENGTH: int = 64
+
+#: Maximum display-text length for one clue, keeping embeds well within
+#: Discord's field limits even for imported custom cases.
+MAX_CLUE_TEXT_LENGTH: int = 500
+
 #: A unique case whose solver run needs more nodes than this earns a warning.
 COMPLEXITY_WARNING_NODES: int = 100_000
 
@@ -149,6 +157,13 @@ def _check_snake_case(report: ValidationReport, identifier: str, location: str) 
             "ERROR",
             "invalid_id_format",
             f"Identifier '{identifier}' must be lowercase snake_case.",
+            location,
+        )
+    if len(identifier) > MAX_ID_LENGTH:
+        report.add(
+            "ERROR",
+            "id_too_long",
+            f"Identifier '{identifier[:40]}...' exceeds {MAX_ID_LENGTH} characters.",
             location,
         )
 
@@ -363,6 +378,14 @@ def _check_clue_references(case: Case, report: ValidationReport) -> None:
             report.add("ERROR", "self_reference",
                        f"Clue about '{clue.owner}' references the same character.",
                        location)
+        if len(clue.text) > MAX_CLUE_TEXT_LENGTH:
+            report.add(
+                "ERROR",
+                "clue_text_too_long",
+                f"Clue display text is {len(clue.text)} characters; the "
+                f"maximum is {MAX_CLUE_TEXT_LENGTH}.",
+                location,
+            )
 
     for character in case.characters:
         if character.id not in owners_with_clues:

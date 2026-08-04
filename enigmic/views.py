@@ -192,12 +192,17 @@ class ConfirmView(discord.ui.View):
 
 
 class NextCaseView(discord.ui.View):
-    """Shown on a completed game; offers to start the next case."""
+    """Shown on a completed game; offers to start the next case.
+
+    Set :attr:`message` after sending so the button visibly greys out when
+    the view times out.
+    """
 
     def __init__(self, cog: "Enigmic", player_id: int) -> None:
         super().__init__(timeout=3600)
         self.cog = cog
         self.player_id = player_id
+        self.message: discord.Message | None = None
 
     @discord.ui.button(label="Next Case", style=discord.ButtonStyle.primary)
     async def next_case(
@@ -215,3 +220,8 @@ class NextCaseView(discord.ui.View):
     async def on_timeout(self) -> None:
         for item in self.children:
             item.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass

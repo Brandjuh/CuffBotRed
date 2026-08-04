@@ -88,6 +88,26 @@ class TestCharacterChecks:
         report = validate_case(case, run_solver=False)
         assert "unknown_killer" in error_codes(report)
 
+    def test_overlong_id_rejected(self):
+        case = make_test_case()
+        renamed = list(case.characters)
+        renamed[0] = Character(id="suspect_" + "a" * 70, name="Alma Reed",
+                               short_name="Alma", role=Role.SUSPECT, symbol="A")
+        case = make_test_case(characters=renamed)
+        report = validate_case(case, run_solver=False)
+        assert "id_too_long" in error_codes(report)
+
+    def test_overlong_clue_text_rejected(self):
+        from enigmic.models import Clue
+
+        clues = list(unique_clues())
+        long_clue = Clue(owner="suspect_alma", kind=ClueType.IN_ROOM,
+                         params={"room_id": "hall"}, text="x" * 600)
+        clues.append(long_clue)
+        case = make_test_case(clues=clues)
+        report = validate_case(case, run_solver=False)
+        assert "clue_text_too_long" in error_codes(report)
+
     def test_bad_id_format(self):
         case = make_test_case()
         renamed = list(case.characters)
