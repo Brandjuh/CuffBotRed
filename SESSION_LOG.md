@@ -63,3 +63,23 @@ across restarts (Red remembers loaded cogs); Pillow auto-installs via
 
 **Handoff:** no scheduled work. When the owner flips the default branch, remove
 the mirror per STATE.md.
+
+## Session 140 — 2026-08-05
+
+**Goal:** owner clarified the S138 request — *"Ik vroeg om de cog lokaal te
+downloaden zodat die in cogs staat, ik wil geen repo added."* The intended
+deployment is a LOCAL cog via `[p]addpath`, not the Downloader.
+
+**Delivered:** a runtime-only zip of `enigmic/` (16 files, tests and caches
+stripped, verified by script) handed to the owner in chat, plus both install
+routes (unzip-anywhere + a headless one-liner pulling the GitHub archive) and
+the Pillow note (`[p]pipinstall pillow` — the local route loses the
+Downloader's auto-install of `info.json` requirements).
+
+**Recorded for every future session (STATE.md):** merges do NOT reach the bot
+by themselves on this route — each shipped change ends with handing the owner
+a fresh folder + `[p]reload enigmic`. The S139 mirror workflow stays (harmless,
+and still correct if the Downloader route is ever used), but it no longer
+carries the update path.
+
+**Handoff:** no scheduled work.

@@ -3,7 +3,7 @@
 > Written by the latest session. Claims, not truth — run the Verification block
 > before building on anything here.
 
-**Last updated:** Session 139 · 2026-08-05
+**Last updated:** Session 140 · 2026-08-05
 **Phase:** Enigmic taken over, verified healthy, and installable with zero friction:
 `[p]repo add cuffbotred <url>` needs no branch argument.
 
@@ -44,6 +44,26 @@
 - The owner's live bot is a Red instance on their machine; this repo reaches it
   via `[p]repo add` + `[p]cog update`. There is no self-update chain to
   maintain here — Red's Downloader IS the update chain.
+
+## ⚠️ How the owner actually deploys (S140) — LOCAL cog, not the Downloader
+
+The owner installs Enigmic as a **local cog**: the `enigmic/` folder copied into
+a cog directory on the bot machine, registered once with `[p]addpath`, loaded
+with `[p]load enigmic`. The Downloader/`[p]repo add` route is explicitly NOT
+used ("ik wil geen repo added"). Consequence every future session must know:
+**merges to this repo do NOT reach the bot by themselves.** After shipping a
+change, hand the owner a fresh copy of the folder (zip of `enigmic/` minus
+`tests/`, or the one-liner below) and `[p]reload enigmic`:
+
+```
+cd ~/redcogs && curl -L -o cbr.zip https://github.com/Brandjuh/CuffBotRed/archive/refs/heads/main.zip \
+  && unzip -q cbr.zip 'CuffBotRed-main/enigmic/*' && rm -rf enigmic \
+  && mv CuffBotRed-main/enigmic . && rm -rf CuffBotRed-main cbr.zip
+```
+
+Pillow must exist in Red's own environment (`[p]pipinstall pillow`, or pip in
+the venv) — the Downloader would have auto-installed it; the local route does
+not.
 
 ## ⚠️ The default-branch mirror (S139) — remove when Settings are fixed
 
