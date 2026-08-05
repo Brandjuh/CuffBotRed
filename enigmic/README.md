@@ -212,14 +212,31 @@ daily records, and leaderboard entries.
 
 ## Development and testing
 
-The full game logic (coordinates, constraints, solver, validator, game
-state, renderer, bundled cases) is unit tested without a Discord
-connection:
+No test requires a Discord connection. The suite has two tiers.
+
+**Game logic only** — coordinates, constraints, solver, validator, game
+state, renderer, and re-validation of every bundled case. This tier runs
+without Red installed, which is itself a guarantee the puzzle engine never
+grows a Red dependency:
 
 ```
 pip install pillow pytest
 python -m pytest enigmic/tests
 ```
+
+**Including the Discord layer** — additionally instantiates the cog with a
+real `Config` over a temporary data directory and asserts the payload
+limits that only surface at runtime (application-command descriptions and
+nesting, component and select-option limits, modal limits, and embed field
+and total sizes for every bundled case). These tests skip automatically
+when Red is absent:
+
+```
+pip install pillow pytest "Red-DiscordBot>=3.5.0"
+python -m pytest enigmic/tests
+```
+
+Both tiers run in CI on every push and pull request.
 
 ## Credits
 
