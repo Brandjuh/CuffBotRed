@@ -1,0 +1,15 @@
+{
+    "author": ["Brandjuh"],
+    "name": "Updater",
+    "short": "Self-updater: keeps the local CuffBotRed cogs identical to GitHub.",
+    "description": "Checks the CuffBotRed repository on an interval (default 15 minutes). On a new commit it downloads that exact commit's archive, byte-compiles the managed cogs as a gate, swaps them in atomically with restorable backups, reloads them (itself last), and announces the result in a configurable channel. Any failure keeps the old code running and is reported. Designed for a LOCAL cog path install - no Downloader repo required.",
+    "install_msg": "Loaded! `[p]cogupdater status` shows the state; `[p]cogupdater channel #channel` turns on announcements.",
+    "min_bot_version": "3.5.0",
+    "min_python_version": [3, 10, 0],
+    "requirements": [],
+    "tags": ["utility", "updater", "automation"],
+    "hidden": false,
+    "disabled": false,
+    "type": "COG",
+    "end_user_data_statement": "This cog stores no end-user data. It stores only its own settings: repository name, branch, check interval, an announcement channel id, and the installed commit hash."
+}

@@ -7,6 +7,7 @@ A collection of cogs for [Red-DiscordBot V3](https://github.com/Cog-Creators/Red
 | Cog | Description |
 | --- | --- |
 | [Enigmic](enigmic/README.md) | An original murder-mystery deduction puzzle game. Place suspects and a victim on a grid using logical clues to unmask the murderer. |
+| [Updater](updater/README.md) | Self-updater for a LOCAL cog-path install: merges to this repository land on the bot by themselves — checked every 15 minutes, compile-gated, atomically swapped, auto-reloaded. |
 
 ## Installation
 
