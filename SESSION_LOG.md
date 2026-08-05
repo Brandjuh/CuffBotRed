@@ -37,3 +37,29 @@ pivoted to Red-DiscordBot exclusively (recorded in `Brandjuh/CuffBot` S137);
 the answer to "what do I build now" arrived as this takeover.
 
 **Handoff:** no scheduled work; see `STATE.md → Resume point`.
+
+## Session 139 — 2026-08-05
+
+**Goal:** owner — *"Zorg ervoor dat ik alleen hoef te laden."* Make installation
+frictionless: no branch arguments, no Settings visits.
+
+**The friction was the default branch.** GitHub still has the first PR's
+working branch (`claude/enigmic-discord-cog-idc43t`) as the repository default,
+and Red's Downloader clones the default branch — so a bare `[p]repo add` would
+have installed pre-takeover code forever. No session tool can change repository
+settings (verified against the toolset), so the branch was made IRRELEVANT
+instead of flipped: (1) fast-forwarded it to main's head (clean ff — the old
+head is an ancestor of main), and (2) added
+`.github/workflows/mirror-default.yml`, which force-pushes main onto the legacy
+branch on every merge. Both refs verified identical via `ls-remote`. The
+workflow's own header documents its removal condition: delete it (and the
+branch) the moment the owner flips the default to `main` in Settings.
+
+**Result — the owner's one-time setup, no branch argument needed:**
+`[p]load downloader` → `[p]repo add cuffbotred <url>` →
+`[p]cog install cuffbotred enigmic` → `[p]load enigmic`. Loading persists
+across restarts (Red remembers loaded cogs); Pillow auto-installs via
+`info.json` requirements; future work arrives with `[p]cog update`.
+
+**Handoff:** no scheduled work. When the owner flips the default branch, remove
+the mirror per STATE.md.

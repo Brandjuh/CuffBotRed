@@ -1,0 +1,34 @@
+# Keep the repository's legacy default branch identical to main (S139).
+#
+# GitHub still has `claude/enigmic-discord-cog-idc43t` (the branch the very
+# first PR was developed on) as the DEFAULT branch, and Red's Downloader
+# installs whatever the default branch holds — so without this mirror, every
+# `[p]repo add cuffbotred <url>` without an explicit branch would install
+# stale code and `[p]cog update` would never see new work merged to main.
+#
+# The session tooling cannot change repository settings, so instead of asking
+# the owner to click through Settings, main is mirrored onto the legacy branch
+# on every push. The two refs are always identical; whichever one anything
+# clones, it gets current code.
+#
+# DELETE THIS FILE (and the legacy branch) once the default branch is flipped
+# to `main` in Settings → General — the mirror would otherwise recreate the
+# legacy branch on the next push.
+name: Mirror main to legacy default branch
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Force the legacy default branch to match main
+        run: git push origin HEAD:refs/heads/claude/enigmic-discord-cog-idc43t --force
