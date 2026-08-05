@@ -1,0 +1,49 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pure-logic:
+    # The game logic must stay importable and testable without Red installed.
+    name: Pure logic (no Red)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip pytest pillow
+      - name: Confirm Red is absent
+        run: |
+          python - <<'PY'
+          import importlib.util
+          for name in ("discord", "redbot"):
+              assert importlib.util.find_spec(name) is None, f"{name} unexpectedly installed"
+          print("Neither discord nor redbot is installed, as expected.")
+          PY
+      - name: Run the test suite
+        run: python -m pytest enigmic/tests -q
+
+  with-red:
+    # The Discord layer is only exercisable when Red is present.
+    name: Full suite (with Red)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest pillow "Red-DiscordBot>=3.5.0"
+      - name: Run the test suite
+        run: python -m pytest enigmic/tests -q

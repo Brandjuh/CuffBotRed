@@ -2,12 +2,51 @@
 
 import ast
 import json
+import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
 
 PACKAGE_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = PACKAGE_DIR.parent
+
+
+def _leaked_after_importing(module_names: list[str]) -> list[str]:
+    """Import modules in a pristine interpreter; return leaked top-level packages.
+
+    The check runs in a subprocess on purpose.  Inspecting ``sys.modules`` from
+    inside the test session would be meaningless: when Red is installed it
+    registers a pytest plugin (``redbot.pytest``) that pulls all of redbot and
+    discord into the session before any test runs.  A fresh interpreter is the
+    only way to prove the pure modules are importable without Red present.
+    """
+    code = textwrap.dedent(
+        f"""
+        import sys
+        for name in {module_names!r}:
+            __import__(name)
+        leaked = sorted({{
+            name.split(".")[0]
+            for name in sys.modules
+            if name.split(".")[0] in ("discord", "redbot")
+        }})
+        print(",".join(leaked))
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        timeout=120,
+    )
+    assert result.returncode == 0, (
+        f"Importing {module_names} in a clean interpreter failed:\n{result.stderr}"
+    )
+    output = result.stdout.strip()
+    return output.split(",") if output else []
 
 PURE_MODULES = (
     "constants",
@@ -26,27 +65,24 @@ DISCORD_MODULES = ("views", "enigmic")
 
 class TestLayering:
     def test_pure_modules_never_import_discord_or_redbot(self):
-        for name in PURE_MODULES:
-            __import__(f"enigmic.{name}")
-        offenders = [
-            module
-            for module in sys.modules
-            if module.split(".")[0] in ("discord", "redbot")
-        ]
-        assert not offenders, (
-            f"Pure modules transitively imported {offenders}; game logic must "
+        leaked = _leaked_after_importing([f"enigmic.{name}" for name in PURE_MODULES])
+        assert not leaked, (
+            f"Pure modules transitively imported {leaked}; game logic must "
             f"stay importable without Red installed."
         )
 
     def test_renderer_imports_only_pillow_extra(self):
         pytest.importorskip("PIL")
-        __import__("enigmic.renderer")
-        offenders = [
-            module
-            for module in sys.modules
-            if module.split(".")[0] in ("discord", "redbot")
-        ]
-        assert not offenders
+        leaked = _leaked_after_importing(["enigmic.renderer"])
+        assert not leaked, (
+            f"The renderer transitively imported {leaked}; it may only depend "
+            f"on the standard library and Pillow."
+        )
+
+    def test_pure_modules_import_without_pillow(self):
+        # Pillow is a declared requirement, but the game logic must not need it.
+        leaked = _leaked_after_importing([f"enigmic.{name}" for name in PURE_MODULES])
+        assert not leaked
 
     def test_discord_modules_are_valid_python(self):
         # discord/redbot are not installed in the test environment, so the
