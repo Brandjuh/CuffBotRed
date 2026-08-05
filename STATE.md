@@ -3,9 +3,11 @@
 > Written by the latest session. Claims, not truth — run the Verification block
 > before building on anything here.
 
-**Last updated:** Session 141 · 2026-08-05
+**Last updated:** Session 142 · 2026-08-05
 **Phase:** Two cogs: `enigmic` (the game) and `updater` (S141 — merges land on the
 bot by themselves; the owner's local-path install self-updates every 15 minutes).
+S142 runs ON the bot machine itself (`~/redcogs` is now a git checkout) — see
+"Environment facts" and "Open problems".
 
 ## Verification block — run before trusting the rest
 
@@ -25,9 +27,10 @@ bot by themselves; the owner's local-path install self-updates every 15 minutes)
   suspect sharing the victim's room. Eight solver-validated bundled cases, a
   daily case, solver-powered hints (eliminate → forced placement → reveal),
   statistics, leaderboards, admin-importable custom cases, Pillow-rendered
-  boards. 44 commands under `[p]enigmic` (aliases `enigma`, `crimepuzzle`,
-  `detective`) + `[p]enigmicset` admin group. Requires Red ≥ 3.5.0,
-  Python ≥ 3.10, Pillow.
+  boards. 44 commands under `[p]enigmic` (aliases `enigma`, `crimepuzzle`;
+  the `detective` alias was DROPPED in S142 — it collided with another
+  command on the owner's bot) + `[p]enigmicset` admin group. Requires
+  Red ≥ 3.5.0, Python ≥ 3.10, Pillow.
 - Built by a prior Claude session in 6 commits (API review + runtime audit
   included); taken over in S138 with the full suite verified under real
   redbot 3.5.24 / discord.py 2.7.1.
@@ -36,6 +39,13 @@ bot by themselves; the owner's local-path install self-updates every 15 minutes)
 
 - Verified in the takeover container: Python 3.11.15; `pip install
   Red-DiscordBot` works through the proxy; full suite runs in ~5 s.
+- **S142 ran on the bot machine itself** (Raspberry Pi, Python 3.11.2,
+  `~/redcogs`). `~/redcogs` is now a full git checkout of this repo (S142
+  replaced the loose S140-style folder copy), so the working tree doubles as
+  the deployed cog path. The venv lives at `~/redcogs/venv` (gitignored).
+  **This machine has NO GitHub push credentials** — no `gh`, no PAT, no SSH
+  key. Sessions here can commit locally but cannot push; shipping needs the
+  owner to add credentials or push from elsewhere.
 - discord.py 2.7 deprecates the `TextInput.label` accessor. Its
   `warn_deprecated()` sets `simplefilter("always")` itself right before
   warning, so an outer "ignore" filter can NEVER suppress it — read
@@ -90,13 +100,20 @@ workflow and the legacy branch — the mirror would otherwise recreate it.
 
 ## Open problems / blockers
 
-- None known. The owner's queued feature wishes from the CuffBot era (steal
+- **S142's commit is LOCAL-ONLY** (branch `claude/s142-drop-detective-alias`
+  on the bot machine): the `detective` alias was removed because it collides
+  with another command on the owner's bot. ⚠️ If the `updater` cog is loaded,
+  its 15-minute converge-onto-main WILL revert the local file change until
+  this commit reaches GitHub main. Ship it as soon as push access exists
+  (owner adds a PAT/SSH key/`gh auth`, or pushes from another machine), then
+  PR → CI green → merge per the standing mandate. The owner's queued feature wishes from the CuffBot era (steal
   rework, chat-kill announcement, US timezone aliases) are suspended pending
   their re-statement as Red-cog work — do not resurrect them unasked.
 
 ## Resume point
 
-No scheduled work. Next session: take the owner's next request; otherwise
+Ship the S142 local commit (see "Open problems") the moment push access
+exists. Otherwise no scheduled work. Next session: take the owner's next request; otherwise
 verify this block and say so. When adding a SECOND cog, mirror enigmic's
 structure (pure logic importable without Red; two-tier tests; README per cog;
 repo-root README table updated).

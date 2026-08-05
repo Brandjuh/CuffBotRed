@@ -118,3 +118,34 @@ the whole repo (`python -m pytest`) in both tiers instead of enigmic only.
 **Handoff:** after THIS PR merges, the delivery loop is closed end to end:
 merge → ≤15 min → bot updated and reloaded. The owner performs one last
 manual delivery (the zip now includes `updater/`) and never again.
+
+## Session 142 — 2026-08-05
+
+**Goal:** owner — *"Neem de Enigmic cog over, en plaats hem lokaal. De alias
+Detective is al in gebruik, fix dat."* First session running ON the bot
+machine itself (`~/redcogs` on the owner's Raspberry Pi).
+
+**Placed locally as a git checkout, not a folder copy.** `~/redcogs` already
+held loose copies of `enigmic/` and `updater/`; verified them byte-identical
+to origin/main, then attached the real repo (`.git` moved in, tracked files
+restored, `main` checked out). The working tree now doubles as the deployed
+cog path — and future sessions on this machine have full history and the
+relay files.
+
+**The alias fix:** dropped `detective` from the `[p]enigmic` hybrid group's
+aliases (`enigmic.py`) — it collided with a command already on the owner's
+bot. Kept `enigma` and `crimepuzzle`; deliberately did NOT invent a
+replacement alias (it could collide just as invisibly). README updated.
+
+**Verification on the Pi:** pure tier 289 pass; with Red installed **353
+pass**; cog loads with 44 commands — all matching STATE.md's expected values.
+
+**The blocker — this machine cannot push.** No `gh`, no PAT, no SSH key
+(probed all three). Committed locally on `claude/s142-drop-detective-alias`.
+⚠️ Consequence: if the `updater` cog is loaded, its converge-onto-main will
+REVERT the alias fix on the bot every 15 minutes until this commit lands on
+GitHub main. Recorded in `STATE.md → Open problems`; handed the owner the
+push options.
+
+**Handoff:** ship the S142 commit as soon as push access exists (PR → CI →
+self-merge per the standing mandate).
