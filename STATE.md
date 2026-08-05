@@ -3,9 +3,9 @@
 > Written by the latest session. Claims, not truth — run the Verification block
 > before building on anything here.
 
-**Last updated:** Session 138 · 2026-08-05
-**Phase:** Enigmic taken over and verified healthy. Repo scaffolding (this file,
-the session log, CLAUDE.md) established.
+**Last updated:** Session 139 · 2026-08-05
+**Phase:** Enigmic taken over, verified healthy, and installable with zero friction:
+`[p]repo add cuffbotred <url>` needs no branch argument.
 
 ## Verification block — run before trusting the rest
 
@@ -44,6 +44,16 @@ the session log, CLAUDE.md) established.
 - The owner's live bot is a Red instance on their machine; this repo reaches it
   via `[p]repo add` + `[p]cog update`. There is no self-update chain to
   maintain here — Red's Downloader IS the update chain.
+
+## ⚠️ The default-branch mirror (S139) — remove when Settings are fixed
+
+GitHub's DEFAULT branch for this repo is still `claude/enigmic-discord-cog-idc43t`
+(the very first PR's working branch). Red's Downloader installs from the default
+branch, and the session tooling cannot change repository settings — so
+`.github/workflows/mirror-default.yml` force-pushes main onto that branch on
+every merge, keeping the two refs identical. The moment the owner flips the
+default branch to `main` (Settings → General → Default branch), DELETE the
+workflow and the legacy branch — the mirror would otherwise recreate it.
 
 ## Open problems / blockers
 
