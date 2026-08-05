@@ -56,7 +56,7 @@ without syncing.
 
 ## Commands
 
-### Player commands (`[p]enigmic`, aliases: `enigma`, `crimepuzzle`, `detective`)
+### Player commands (`[p]enigmic`, aliases: `enigma`, `crimepuzzle`)
 
 | Command | Description |
 | --- | --- |

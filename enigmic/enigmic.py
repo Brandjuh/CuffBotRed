@@ -1525,7 +1525,7 @@ class Enigmic(commands.Cog):
 
     @commands.hybrid_group(
         name="enigmic",
-        aliases=["enigma", "crimepuzzle", "detective"],
+        aliases=["enigma", "crimepuzzle"],
         invoke_without_command=True,
         fallback="help",
     )
