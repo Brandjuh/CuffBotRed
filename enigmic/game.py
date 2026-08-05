@@ -111,7 +111,12 @@ def place_character(
     for other_id, other_cell in game.placements.items():
         if other_id == char_id:
             continue
-        other_name = case.characters_by_id[other_id].short_name
+        other = case.characters_by_id.get(other_id)
+        if other is None:
+            # A stale placement left by a re-imported case that renamed or
+            # dropped this character; it must not block every future move.
+            continue
+        other_name = other.short_name
         if other_cell == cell:
             raise InvalidMove(
                 f"{format_coordinate(cell)} is already occupied by {other_name}."

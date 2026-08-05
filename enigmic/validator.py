@@ -21,7 +21,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from .constants import IMPORT_NODE_LIMIT, IMPORT_TIME_LIMIT, Role
+from .constants import IMPORT_NODE_LIMIT, IMPORT_TIME_LIMIT, ClueType, Role
 from .constraints import CaseGeometry, Tri, evaluate
 from .coordinates import format_coordinate, is_orthogonally_adjacent, iter_cells
 from .errors import CaseValidationError
@@ -30,6 +30,11 @@ from .solver import SolverResult, SolverStatus, solve
 
 _SNAKE_CASE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
+#: Feature names additionally forbid empty underscore-separated parts
+#: ("salt__stain", "stain_"): the renderer builds legend initials from those
+#: parts, so a degenerate name would break every board render.
+_FEATURE_NAME_RE = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
+
 #: Maximum identifier length.  Character IDs become Discord select-option
 #: values (hard limit 100), so identifiers are capped comfortably below.
 MAX_ID_LENGTH: int = 64
@@ -37,6 +42,18 @@ MAX_ID_LENGTH: int = 64
 #: Maximum display-text length for one clue, keeping embeds well within
 #: Discord's field limits even for imported custom cases.
 MAX_CLUE_TEXT_LENGTH: int = 500
+
+#: Caps on the remaining free-text fields.  Without these an imported case
+#: can pass validation and then break message sends or board rendering.
+MAX_TITLE_LENGTH: int = 200
+MAX_STORY_LENGTH: int = 4000
+MAX_NAME_LENGTH: int = 100
+MAX_SHORT_NAME_LENGTH: int = 32
+MAX_ROOM_NAME_LENGTH: int = 64
+
+#: Distinct floor-feature names allowed in one case; the board legend grows
+#: with this number.
+MAX_DISTINCT_FEATURES: int = 32
 
 #: A unique case whose solver run needs more nodes than this earns a warning.
 COMPLEXITY_WARNING_NODES: int = 100_000
@@ -130,6 +147,7 @@ def validate_case(
     """Run every semantic check on a parsed case."""
     report = ValidationReport(case_id=case.id)
     _check_identifiers(case, report)
+    _check_text_fields(case, report)
     _check_characters(case, report)
     _check_rooms(case, report)
     _check_objects_and_features(case, report)
@@ -176,6 +194,59 @@ def _check_identifiers(case: Case, report: ValidationReport) -> None:
         _check_snake_case(report, character.id, f"character '{character.id}'")
     for obj in case.objects:
         _check_snake_case(report, obj.id, f"object '{obj.id}'")
+
+
+def _check_text_fields(case: Case, report: ValidationReport) -> None:
+    """Bound every free-text field a case can carry.
+
+    Discord enforces hard limits on embed titles, field values, and message
+    content, and the board legend grows with the number of floor features.
+    Unbounded text passes every other check and then fails at send or render
+    time, so it is rejected at import instead.
+    """
+    def too_long(value: str, limit: int, code: str, what: str, location: str) -> None:
+        if len(value) > limit:
+            report.add(
+                "ERROR",
+                code,
+                f"{what} is {len(value)} characters; the maximum is {limit}.",
+                location,
+            )
+
+    too_long(case.title, MAX_TITLE_LENGTH, "title_too_long", "The case title", "title")
+    too_long(case.story, MAX_STORY_LENGTH, "story_too_long", "The case story", "story")
+
+    for character in case.characters:
+        location = f"character '{character.id}'"
+        too_long(character.name, MAX_NAME_LENGTH, "name_too_long", "The name", location)
+        too_long(character.short_name, MAX_SHORT_NAME_LENGTH,
+                 "short_name_too_long", "The short name", location)
+
+    for room in case.rooms:
+        too_long(room.name, MAX_ROOM_NAME_LENGTH, "room_name_too_long",
+                 "The room name", f"room '{room.id}'")
+
+    for game_object in case.objects:
+        too_long(game_object.name, MAX_NAME_LENGTH, "object_name_too_long",
+                 "The object name", f"object '{game_object.id}'")
+
+    features = {name for names in case.cell_features.values() for name in names}
+    for feature in sorted(features):
+        if not _FEATURE_NAME_RE.match(feature):
+            report.add(
+                "ERROR",
+                "invalid_feature_name",
+                f"Floor feature '{feature[:40]}' must be lowercase snake_case.",
+                "cell_features",
+            )
+    if len(features) > MAX_DISTINCT_FEATURES:
+        report.add(
+            "ERROR",
+            "too_many_features",
+            f"The case defines {len(features)} distinct floor features; the "
+            f"maximum is {MAX_DISTINCT_FEATURES}.",
+            "cell_features",
+        )
 
 
 def _check_characters(case: Case, report: ValidationReport) -> None:
@@ -374,10 +445,39 @@ def _check_clue_references(case: Case, report: ValidationReport) -> None:
             if feature not in known_features:
                 report.add("ERROR", "unknown_feature_reference",
                            f"Clue references unknown feature '{feature}'.", location)
+        for kind in _vacuous_kinds(clue):
+            requirement = _UNSATISFIABLE_BETWEEN_CHARACTERS.get(kind)
+            if requirement is not None:
+                report.add(
+                    "ERROR",
+                    "unsatisfiable_clue",
+                    f"'{kind.value}' can never be true: it requires two "
+                    f"characters to {requirement}, but every row and column "
+                    f"holds exactly one character. Use the matching "
+                    f"'..._object' clue instead.",
+                    location,
+                )
+            else:
+                report.add(
+                    "WARNING",
+                    "vacuous_clue",
+                    f"'{kind.value}' is always true, because two characters "
+                    f"can never share a row or column and so can never be "
+                    f"adjacent. The clue tells the player nothing.",
+                    location,
+                )
         if _references_self(clue):
             report.add("ERROR", "self_reference",
                        f"Clue about '{clue.owner}' references the same character.",
                        location)
+        if not clue.text.strip():
+            report.add(
+                "WARNING",
+                "empty_clue_text",
+                f"The clue about '{clue.owner}' has no display text, so players "
+                f"cannot read it and the puzzle becomes undeducible.",
+                location,
+            )
         if len(clue.text) > MAX_CLUE_TEXT_LENGTH:
             report.add(
                 "ERROR",
@@ -405,6 +505,33 @@ def _referenced_features(clue: Clue) -> set[str]:
     for child in clue.children:
         features |= _referenced_features(child)
     return features
+
+
+#: Clue types that can never hold between two characters.  Every row and
+#: every column contains exactly one character, so no two characters can
+#: share a row or a column - and "beside" needs one of those, while each
+#: "directly ..." relation needs one outright.  A case using any of these
+#: has no solution at all.
+_UNSATISFIABLE_BETWEEN_CHARACTERS = {
+    ClueType.BESIDE_CHARACTER: "be beside each other",
+    ClueType.DIRECTLY_NORTH_OF_CHARACTER: "share a column",
+    ClueType.DIRECTLY_SOUTH_OF_CHARACTER: "share a column",
+    ClueType.DIRECTLY_EAST_OF_CHARACTER: "share a row",
+    ClueType.DIRECTLY_WEST_OF_CHARACTER: "share a row",
+}
+
+#: The negation of an impossible relation is a tautology: always true, so it
+#: constrains nothing while reading to the player like a real clue.
+_TAUTOLOGICAL_BETWEEN_CHARACTERS = frozenset({ClueType.NOT_BESIDE_CHARACTER})
+
+
+def _vacuous_kinds(clue: Clue) -> list[ClueType]:
+    """Return degenerate character-relation kinds used anywhere in a clue."""
+    degenerate = set(_UNSATISFIABLE_BETWEEN_CHARACTERS) | _TAUTOLOGICAL_BETWEEN_CHARACTERS
+    found = [clue.kind] if clue.kind in degenerate else []
+    for child in clue.children:
+        found.extend(_vacuous_kinds(child))
+    return found
 
 
 def _references_self(clue: Clue) -> bool:

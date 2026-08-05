@@ -11,8 +11,10 @@ This module is pure stdlib and must never import discord or redbot.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
@@ -357,6 +359,19 @@ class Case:
     version: int = 1
 
     # -- derived lookups ----------------------------------------------------
+
+    @cached_property
+    def fingerprint(self) -> str:
+        """Stable digest of the whole case definition.
+
+        Used as the cache key for derived artefacts (geometry, rendered
+        backgrounds).  Keying those on ``id`` alone would be wrong: custom
+        cases are per-guild, so two different guilds can define different
+        cases under the same ID, and re-importing a case under an unchanged
+        version must not keep serving the previous layout.
+        """
+        payload = json.dumps(self.to_dict(), sort_keys=True, ensure_ascii=False)
+        return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
     @property
     def characters_by_id(self) -> dict[str, Character]:

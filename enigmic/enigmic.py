@@ -151,7 +151,6 @@ class Enigmic(commands.Cog):
             daily_current_streak=0,
             daily_longest_streak=0,
             daily_last_date="",
-            achievements=[],
         )
 
         self._bundled_cases: dict[str, Case] = {}
@@ -194,7 +193,11 @@ class Enigmic(commands.Cog):
         log.info("Loaded %d bundled cases.", len(loaded))
 
     async def _run_migrations(self) -> None:
-        version = await self.config.schema_version()
+        try:
+            version = int(await self.config.schema_version() or 0)
+        except (TypeError, ValueError):
+            log.warning("Stored schema_version is unreadable; treating it as 0.")
+            version = 0
         if version > GAME_SCHEMA_VERSION:
             log.warning(
                 "Stored schema version %s is newer than this cog understands "
@@ -217,7 +220,9 @@ class Enigmic(commands.Cog):
                     continue
                 try:
                     game = ActiveGame.from_dict(raw)
-                except (KeyError, ValueError, TypeError) as exc:
+                except Exception as exc:
+                    # Any corruption shape must be survivable: one bad row
+                    # must never stop the cog from loading for everyone else.
                     log.warning(
                         "Dropping unreadable game for user %s in guild %s: %s",
                         user_id, guild_id, exc,
@@ -272,7 +277,9 @@ class Enigmic(commands.Cog):
             if timeout_minutes <= 0:
                 continue
             last = _parse_iso(game.last_action_at) or _parse_iso(game.started_at)
-            if last is None or now - last < timedelta(minutes=timeout_minutes):
+            # A game whose timestamps are unreadable falls through to the
+            # locked branch below, which repairs them instead of skipping.
+            if last is not None and now - last < timedelta(minutes=timeout_minutes):
                 continue
             async with self._lock_for(key):
                 # Re-verify under the lock: the player may have acted (or the
@@ -282,7 +289,13 @@ class Enigmic(commands.Cog):
                 if game.status is not GameStatus.ACTIVE:
                     continue
                 last = _parse_iso(game.last_action_at) or _parse_iso(game.started_at)
-                if last is None or now - last < timedelta(minutes=timeout_minutes):
+                if last is None:
+                    # Unreadable timestamps would otherwise make a game
+                    # immortal; stamp it now so the normal timeout applies.
+                    game.last_action_at = _now_iso()
+                    await self._save_game(game)
+                    continue
+                if now - last < timedelta(minutes=timeout_minutes):
                     continue
                 log.info(
                     "Expiring inactive game %s (player %s, guild %s).",
@@ -305,12 +318,15 @@ class Enigmic(commands.Cog):
         for guild_id, members in all_members.items():
             if user_id in members:
                 key = (guild_id, user_id)
-                game = self._games.pop(key, None)
-                if game is not None:
-                    view = self._registered_views.pop(game.game_id, None)
-                    if view is not None:
-                        view.stop()
-                await self.config.member_from_ids(guild_id, user_id).clear()
+                # Serialize against in-flight game writes so a concurrent
+                # action cannot re-create the record we just deleted.
+                async with self._lock_for(key):
+                    game = self._games.pop(key, None)
+                    if game is not None:
+                        view = self._registered_views.pop(game.game_id, None)
+                        if view is not None:
+                            view.stop()
+                    await self.config.member_from_ids(guild_id, user_id).clear()
         all_guilds = await self.config.all_guilds()
         for guild_id, data in all_guilds.items():
             records = data.get("daily_records") or {}
@@ -360,7 +376,9 @@ class Enigmic(commands.Cog):
         return case
 
     def _geometry(self, case: Case) -> CaseGeometry:
-        key = f"{case.id}:{case.version}"
+        # Keyed on content, not id: two guilds may define different custom
+        # cases under the same ID, and a re-import may not bump the version.
+        key = case.fingerprint
         geometry = self._geometries.get(key)
         if geometry is None:
             geometry = CaseGeometry.from_case(case)
@@ -415,9 +433,12 @@ class Enigmic(commands.Cog):
     async def _pick_from_pool(
         self, guild_id: int, user_id: int, pool: list[str]
     ) -> Case:
-        member_conf = await self.config.member_from_ids(guild_id, user_id).all()
-        completed = set(member_conf.get("completed_cases") or {})
-        recent = member_conf.get("recent_case_ids") or []
+        # Read the leaves rather than the whole member group: `active_game`
+        # is registered with a scalar default but stored as a dict, and Red's
+        # default merging raises TypeError on such a group while a game exists.
+        member_conf = self.config.member_from_ids(guild_id, user_id)
+        completed = set(await member_conf.completed_cases() or {})
+        recent = await member_conf.recent_case_ids() or []
         last_case = recent[-1] if recent else None
 
         unsolved = [cid for cid in pool if cid not in completed]
@@ -827,9 +848,14 @@ class Enigmic(commands.Cog):
             del recent[:-10]
 
         await self._post_game_message(game, case, channel)
-        await self._save_game(game)
+        # Persisting the message id spans a render plus an upload, so take the
+        # lock and re-check identity: the game may have been abandoned, or the
+        # player's data deleted, while the board was being produced.
+        async with self._lock_for(key):
+            if self._games.get(key) is game:
+                await self._save_game(game)
         await send(
-            f"Case started: **{case.title}** - good luck, detective!"
+            f"Case started: **{case.title[:100]}** - good luck, detective!"
         )
 
     async def _complete_game(self, game: ActiveGame, case: Case) -> discord.Embed:
@@ -850,15 +876,19 @@ class Enigmic(commands.Cog):
             f"{case.characters_by_id[cid].short_name} {format_coordinate(cell)}"
             for cid, cell in sorted(case.solution.items())
         )
+        # Names come from case data, which may be arbitrarily long in an
+        # imported case; slice every interpolation so the reveal always sends.
+        description = (
+            f"**{murderer.name[:64]}** murdered "
+            f"**{victim.name[:64] if victim else '?'}**.\n\n"
+            f"{victim.short_name[:32] if victim else 'The victim'} and "
+            f"{murderer.short_name[:32]} were the only two people in the "
+            f"**{victim_room.name[:64] if victim_room else 'same room'}**. Every clue "
+            f"and every row/column restriction confirms the final arrangement."
+        )
         embed = discord.Embed(
             title="Case Solved",
-            description=(
-                f"**{murderer.name}** murdered **{victim.name if victim else '?'}**.\n\n"
-                f"{victim.short_name if victim else 'The victim'} and "
-                f"{murderer.short_name} were the only two people in the "
-                f"**{victim_room.name if victim_room else 'same room'}**. Every clue "
-                f"and every row/column restriction confirms the final arrangement."
-            ),
+            description=description[:4000],
             color=discord.Color.green(),
         )
         embed.add_field(name="Final positions", value=positions[:1000], inline=False)
@@ -920,8 +950,6 @@ class Enigmic(commands.Cog):
         user_key = str(game.player_id)
         user_conf = self.config.user_from_id(game.player_id)
         records = await user_conf.daily_records()
-        if date_key in records:
-            return  # replays never create another leaderboard record
 
         record = {
             "completed": True,
@@ -931,14 +959,25 @@ class Enigmic(commands.Cog):
             "finished_at": _now_iso(),
             "case_id": game.case_id,
         }
-        async with user_conf.daily_records() as stored:
-            stored[date_key] = record
+
+        # The guild leaderboard is written first and independently of the
+        # user-global record: each guild runs its own daily pool, so a player
+        # who solves today's case in a second server still belongs on that
+        # server's board.  The block is idempotent per (date, user).
         async with self.config.guild_from_id(
             game.guild_id
         ).daily_records() as guild_records:
             day = guild_records.setdefault(date_key, {})
             if user_key not in day:
                 day[user_key] = record
+
+        if date_key in records:
+            # Already counted globally today: replays never create another
+            # personal record and never advance the streak.
+            return
+
+        async with user_conf.daily_records() as stored:
+            stored[date_key] = record
 
         # Streaks.
         last = await user_conf.daily_last_date()
@@ -1071,6 +1110,31 @@ class Enigmic(commands.Cog):
             f"{result.correct_count} of {result.total} characters are in the "
             f"correct position."
         )
+
+    async def _send_solved(
+        self,
+        send,
+        embed: discord.Embed,
+        view: "NextCaseView",
+        case: Case,
+    ) -> None:
+        """Deliver the solved-case reveal, falling back to plain text.
+
+        By the time this runs the game is already recorded and torn down, so
+        losing the message would leave the player with no way to see the
+        solution they earned.
+        """
+        try:
+            view.message = await send(embed=embed, view=view)
+            return
+        except discord.HTTPException:
+            log.exception("Could not send the completion embed for %s", case.id)
+        murderer = case.characters_by_id.get(case.killer_id)
+        name = murderer.short_name[:32] if murderer else "the murderer"
+        try:
+            await send(content=f"Case solved! The murderer was {name}.")
+        except discord.HTTPException:
+            log.exception("Could not send the completion fallback for %s", case.id)
 
     async def _finish_submission(
         self, game: ActiveGame, case: Case
@@ -1301,6 +1365,15 @@ class Enigmic(commands.Cog):
             except (InvalidMove, InvalidCoordinate) as exc:
                 await modal_interaction.followup.send(str(exc), ephemeral=True)
                 return
+            except Exception:
+                # Modal.on_submit swallows anything else: the move would be
+                # committed while the player is told nothing at all.
+                log.exception("Placement modal failed for game %s", game.game_id)
+                await modal_interaction.followup.send(
+                    "Something went wrong while applying that. Please try again.",
+                    ephemeral=True,
+                )
+                return
             await modal_interaction.followup.send(message, ephemeral=True)
 
         await interaction.response.send_modal(
@@ -1334,6 +1407,13 @@ class Enigmic(commands.Cog):
             except (InvalidMove, InvalidCoordinate) as exc:
                 await modal_interaction.followup.send(str(exc), ephemeral=True)
                 return
+            except Exception:
+                log.exception("Mark modal failed for game %s", game.game_id)
+                await modal_interaction.followup.send(
+                    "Something went wrong while applying that. Please try again.",
+                    ephemeral=True,
+                )
+                return
             await modal_interaction.followup.send(message, ephemeral=True)
 
         await interaction.response.send_modal(
@@ -1360,7 +1440,14 @@ class Enigmic(commands.Cog):
                 return
             embed = await self._finish_submission(game, case)
         view = NextCaseView(self, game.player_id)
-        view.message = await interaction.followup.send(embed=embed, view=view)
+        # wait=True so the followup returns the Message; without it the view
+        # never learns which message to disable when it times out.
+        await self._send_solved(
+            lambda **kwargs: interaction.followup.send(wait=True, **kwargs),
+            embed,
+            view,
+            case,
+        )
 
     async def _ui_abandon(
         self, interaction: discord.Interaction, game: ActiveGame, case: Case
@@ -1372,15 +1459,30 @@ class Enigmic(commands.Cog):
             ephemeral=True,
         )
         await view.wait()
+        # The prompt's buttons stop responding once the view stops, so clear
+        # them and always tell the player what happened.
+        try:
+            await interaction.edit_original_response(view=None)
+        except discord.HTTPException:
+            pass
         if not view.value:
+            await interaction.followup.send(
+                "Keeping your case open.", ephemeral=True
+            )
             return
         key = (game.guild_id, game.player_id)
         async with self._lock_for(key):
             if self._games.get(key) is not game:
+                await interaction.followup.send(
+                    "This case is no longer active.", ephemeral=True
+                )
                 return
             game.status = GameStatus.ABANDONED
             await self._record_game_end(game, completed=False)
             await self._discard_game(game, note="This case was abandoned.")
+        await interaction.followup.send(
+            "Case abandoned. Start a new one any time!", ephemeral=True
+        )
 
     async def handle_next_case(self, interaction: discord.Interaction) -> None:
         # Component interactions have no command, so Context.from_interaction
@@ -1394,8 +1496,15 @@ class Enigmic(commands.Cog):
                 send=interaction.followup.send,
                 selector=None,
             )
-        except CaseNotFound as exc:
+        except EnigmicError as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
+        except Exception:
+            log.exception("Failed to start the next case.")
+            await interaction.followup.send(
+                "Something went wrong starting the next case. Please try "
+                "again with the start command.",
+                ephemeral=True,
+            )
 
     async def handle_view_error(
         self, interaction: discord.Interaction, error: Exception
@@ -1487,7 +1596,7 @@ class Enigmic(commands.Cog):
                 " You already completed a daily today - this replay will not "
                 "create another leaderboard record."
             )
-        await ctx.send(f"Daily case for **{date_key}**: {case.title}.{note}")
+        await ctx.send(f"Daily case for **{date_key}**: {case.title[:100]}.{note}")
         try:
             await self._do_start(
                 ctx, None, mode=GameMode.DAILY, daily_date=date_key, case=case
@@ -1603,7 +1712,7 @@ class Enigmic(commands.Cog):
             await ctx.defer()
         async with self._lock_for((game.guild_id, game.player_id)):
             file, _filename = await self._render_file(game, case)
-        lines = [f"**{case.title}** ({case.difficulty.value}, "
+        lines = [f"**{case.title[:100]}** ({case.difficulty.value}, "
                  f"{case.size}x{case.size})", "", "Characters:"]
         for character in case.characters:
             cell = game.placements.get(character.id)
@@ -1741,7 +1850,9 @@ class Enigmic(commands.Cog):
                     return
                 embed = await self._finish_submission(game, case)
             view = NextCaseView(self, game.player_id)
-            view.message = await ctx.send(embed=embed, view=view)
+            await self._send_solved(
+                lambda **kwargs: ctx.send(**kwargs), embed, view, case
+            )
         except InvalidMove as exc:
             await ctx.send(str(exc), ephemeral=True)
 
@@ -1806,7 +1917,7 @@ class Enigmic(commands.Cog):
                 continue
             check = " ✅" if case_id in completed else ""
             lines.append(
-                f"`{case_id}` - **{case.title}** "
+                f"`{case_id}` - **{case.title[:100]}** "
                 f"({case.difficulty.value}, {case.size}x{case.size}){check}"
             )
         if not lines:
@@ -1823,9 +1934,11 @@ class Enigmic(commands.Cog):
         """Show puzzle statistics for you or another member."""
         target = member or ctx.author
         stats = await self.config.user(target).all()
-        member_stats = await self.config.member_from_ids(
+        # Only the leaf is read: the member group cannot be fetched wholesale
+        # while a game is stored (see _pick_from_pool).
+        member_completed = await self.config.member_from_ids(
             ctx.guild.id, target.id
-        ).all()
+        ).completed_cases()
         started = stats["total_started"]
         completed = stats["total_completed"]
         rate = f"{completed / started * 100:.0f}%" if started else "n/a"
@@ -1851,7 +1964,7 @@ class Enigmic(commands.Cog):
                 f"Completed: {completed}\n"
                 f"Abandoned: {stats['total_abandoned']}\n"
                 f"Completion rate: {rate}\n"
-                f"Solved in this server: {len(member_stats['completed_cases'])}"
+                f"Solved in this server: {len(member_completed or {})}"
             ),
             inline=False,
         )
@@ -2192,7 +2305,7 @@ class Enigmic(commands.Cog):
             return
         source = "bundled" if case_id in self._bundled_cases else "custom"
         embed = discord.Embed(
-            title=f"{case.title} ({case_id})",
+            title=f"{case.title} ({case_id})"[:256],
             description=case.story[:2000],
             color=discord.Color.dark_teal(),
         )
@@ -2270,7 +2383,9 @@ class Enigmic(commands.Cog):
             stored[case.id] = case.to_dict()
         self._custom_case_cache.pop((ctx.guild.id, case.id), None)
         clear_background_cache(case.id)
-        await ctx.send(f"Case `{case.id}` (**{case.title}**) imported successfully.")
+        await ctx.send(
+            f"Case `{case.id}` (**{case.title[:100]}**) imported successfully."
+        )
 
     @enigmicset_case.command(name="export")
     @commands.admin_or_permissions(manage_guild=True)

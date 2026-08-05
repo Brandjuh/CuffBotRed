@@ -124,8 +124,16 @@
   ],
   "walls": [
     [
+      "A1",
+      "B1"
+    ],
+    [
       "C2",
       "D2"
+    ],
+    [
+      "D2",
+      "E2"
     ],
     [
       "B4",
@@ -194,74 +202,101 @@
   "clues": [
     {
       "owner": "victim_casper",
-      "type": "south_of_character",
+      "type": "west_of_character",
       "character_id": "suspect_ines",
-      "text": "Casper was found somewhere south of Ines."
+      "text": "Casper was found somewhere west of Ines."
     },
     {
       "owner": "victim_casper",
-      "type": "west_of_character",
+      "type": "south_of_character",
       "character_id": "suspect_pavel",
-      "text": "Casper was found somewhere west of Pavel."
+      "text": "Casper was found somewhere south of Pavel."
     },
     {
       "owner": "suspect_ines",
-      "type": "east_of_character",
-      "character_id": "suspect_pavel",
-      "text": "Ines was somewhere east of Pavel."
+      "type": "north_of_character",
+      "character_id": "suspect_selma",
+      "text": "Ines was somewhere north of Selma."
     },
     {
       "owner": "suspect_ralf",
-      "type": "north_of_character",
-      "character_id": "suspect_ines",
-      "text": "Ralf was somewhere north of Ines."
+      "type": "in_row",
+      "row": 4,
+      "text": "Ralf was in row 4."
+    },
+    {
+      "owner": "suspect_ralf",
+      "type": "in_room",
+      "room_id": "workshop",
+      "text": "Ralf was in the Workshop."
     },
     {
       "owner": "suspect_ralf",
       "type": "west_of_character",
-      "character_id": "suspect_pavel",
-      "text": "Ralf was somewhere west of Pavel."
+      "character_id": "victim_casper",
+      "text": "Ralf was somewhere west of Casper."
     },
     {
-      "owner": "suspect_ralf",
-      "type": "south_of_character",
-      "character_id": "suspect_willa",
-      "text": "Ralf was somewhere south of Willa."
+      "owner": "suspect_selma",
+      "type": "any_of",
+      "constraints": [
+        {
+          "type": "in_room",
+          "room_id": "chart_room"
+        },
+        {
+          "type": "in_room",
+          "room_id": "workshop"
+        }
+      ],
+      "text": "Selma was either in the Chart Room or the Workshop."
     },
     {
       "owner": "suspect_selma",
       "type": "north_of_character",
-      "character_id": "victim_casper",
-      "text": "Selma was somewhere north of Casper."
+      "character_id": "suspect_pavel",
+      "text": "Selma was somewhere north of Pavel."
+    },
+    {
+      "owner": "suspect_selma",
+      "type": "not_beside_object",
+      "object_id": "star_globe",
+      "text": "Selma was not beside the star globe."
     },
     {
       "owner": "suspect_pavel",
-      "type": "south_of_character",
+      "type": "east_of_character",
       "character_id": "victim_casper",
-      "text": "Pavel was somewhere south of Casper."
+      "text": "Pavel was somewhere east of Casper."
     },
     {
       "owner": "suspect_willa",
       "type": "west_of_character",
-      "character_id": "suspect_ines",
-      "text": "Willa was somewhere west of Ines."
+      "character_id": "suspect_pavel",
+      "text": "Willa was somewhere west of Pavel."
     },
     {
       "owner": "suspect_willa",
-      "type": "east_of_character",
-      "character_id": "suspect_pavel",
-      "text": "Willa was somewhere east of Pavel."
+      "type": "north_of_object",
+      "object_id": "orrery",
+      "text": "Willa was somewhere north of the brass orrery."
+    },
+    {
+      "owner": "suspect_willa",
+      "type": "in_same_room_as_object",
+      "object_id": "orrery",
+      "text": "Willa was in the same room as the brass orrery."
     }
   ],
   "solution": {
-    "suspect_ines": "F3",
-    "suspect_pavel": "D6",
-    "suspect_ralf": "C2",
-    "suspect_selma": "A4",
-    "suspect_willa": "E1",
-    "victim_casper": "B5"
+    "suspect_ines": "C1",
+    "suspect_pavel": "F3",
+    "suspect_ralf": "A4",
+    "suspect_selma": "D2",
+    "suspect_willa": "E5",
+    "victim_casper": "B6"
   },
-  "killer_id": "suspect_selma",
+  "killer_id": "suspect_ralf",
   "author": "Enigmic Cog",
   "version": 1
 }

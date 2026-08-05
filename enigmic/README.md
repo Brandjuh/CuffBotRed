@@ -168,6 +168,18 @@ Key rules:
   `exactly_one_of`.
 - The victim's room in the solution must contain exactly one suspect, and
   that suspect must be `killer_id`.
+- **Some character-to-character clues are structurally degenerate.** Every
+  row and every column holds exactly one character, so no two characters can
+  ever share a row or a column. That makes these impossible to satisfy —
+  a case using any of them has no solution:
+  `beside_character`, `directly_north_of_character`,
+  `directly_south_of_character`, `directly_east_of_character`, and
+  `directly_west_of_character`. Their mirror image,
+  `not_beside_character`, is always true and so tells the player nothing.
+  The importer rejects the impossible ones and warns about the vacuous one.
+  All of these clue types remain fully implemented and are meaningful in
+  their `*_object` form: objects are not bound by the row/column rule, so
+  object clues are also the only way a wall can affect a clue's truth.
 
 ## Importing cases
 
@@ -193,10 +205,10 @@ a malicious or degenerate case cannot stall the bot.
 ## Privacy
 
 This cog stores per-user: Discord user ID, puzzle progress (the active
-game), completion statistics, daily records, and achievements. It stores no
-message content, emails, IP addresses, or tokens. Red's standard user data
-deletion (`red_delete_data_for_user`) removes active games, statistics,
-daily records, and leaderboard entries.
+game), completion statistics, and daily records. It stores no message
+content, emails, IP addresses, or tokens. Red's standard user data deletion
+(`red_delete_data_for_user`) removes active games, statistics, daily
+records, and leaderboard entries.
 
 ## Troubleshooting
 

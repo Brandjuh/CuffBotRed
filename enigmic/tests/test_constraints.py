@@ -92,6 +92,9 @@ class TestPositionClues:
         col_clue = make_clue("suspect_alma", ClueType.NOT_IN_COLUMN, column=1)
         assert evaluate(row_clue, {"suspect_alma": (1, 0)}, geo) is Tri.TRUE
         assert evaluate(row_clue, {"suspect_alma": (2, 0)}, geo) is Tri.FALSE
+        # Both polarities matter: an inverted evaluator must fail here.
+        assert evaluate(col_clue, {"suspect_alma": (0, 0)}, geo) is Tri.TRUE
+        assert evaluate(col_clue, {"suspect_alma": (0, 1)}, geo) is Tri.FALSE
         assert evaluate(col_clue, {}, geo) is Tri.UNKNOWN
 
     def test_features(self, geo):
@@ -100,7 +103,9 @@ class TestPositionClues:
         assert evaluate(on, {"suspect_alma": (2, 2)}, geo) is Tri.TRUE
         assert evaluate(on, {"suspect_alma": (1, 1)}, geo) is Tri.FALSE
         assert evaluate(off, {"suspect_alma": (1, 1)}, geo) is Tri.TRUE
+        assert evaluate(off, {"suspect_alma": (2, 2)}, geo) is Tri.FALSE
         assert evaluate(on, {}, geo) is Tri.UNKNOWN
+        assert evaluate(off, {}, geo) is Tri.UNKNOWN
 
 
 class TestCharacterRelationClues:
@@ -181,6 +186,14 @@ class TestCharacterRelationClues:
         assert evaluate(directly_east, row_aligned, geo) is Tri.TRUE
         assert evaluate(directly_west, row_aligned, geo) is Tri.TRUE
 
+        # Off-row/off-column pairs must be FALSE, not merely "not TRUE":
+        # without this an evaluator weakened to the non-strict direction
+        # (e.g. any westward cell) would still pass.
+        offset_pair = {"suspect_alma": (2, 0), "suspect_bruno": (3, 3)}
+        assert evaluate(directly_east, offset_pair, geo) is Tri.FALSE
+        assert evaluate(directly_west, offset_pair, geo) is Tri.FALSE
+        assert evaluate(directly_south, offset_pair, geo) is Tri.FALSE
+
     def test_same_and_different_room(self, geo):
         same = make_clue("suspect_alma", ClueType.SAME_ROOM_AS_CHARACTER,
                          character_id="suspect_bruno")
@@ -223,6 +236,10 @@ class TestObjectClues:
         assert evaluate(north, assignment, geo) is Tri.TRUE
         assert evaluate(east, assignment, geo) is Tri.TRUE
         assert evaluate(south, {"suspect_alma": (0, 0)}, geo) is Tri.FALSE
+        # The opposite corner falsifies each direction in turn.
+        assert evaluate(north, {"suspect_alma": (3, 1)}, geo) is Tri.FALSE
+        assert evaluate(east, {"suspect_alma": (2, 0)}, geo) is Tri.FALSE
+        assert evaluate(west, {"suspect_alma": (0, 3)}, geo) is Tri.FALSE
 
     def test_same_room_as_object(self, geo):
         in_room = make_clue("suspect_alma", ClueType.IN_SAME_ROOM_AS_OBJECT,
@@ -232,6 +249,8 @@ class TestObjectClues:
         assert evaluate(in_room, {"suspect_alma": (3, 2)}, geo) is Tri.TRUE
         assert evaluate(in_room, {"suspect_alma": (0, 0)}, geo) is Tri.FALSE
         assert evaluate(not_in_room, {"suspect_alma": (0, 0)}, geo) is Tri.TRUE
+        assert evaluate(not_in_room, {"suspect_alma": (3, 2)}, geo) is Tri.FALSE
+        assert evaluate(not_in_room, {}, geo) is Tri.UNKNOWN
 
 
 class TestCompoundClues:

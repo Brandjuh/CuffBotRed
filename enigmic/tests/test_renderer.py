@@ -65,6 +65,35 @@ class TestRenderBoard:
         assert image.height >= image.width * 0.5
 
 
+class TestHostileCaseData:
+    def test_degenerate_feature_names_do_not_crash(self, case, geo):
+        from dataclasses import replace
+
+        # Empty underscore-separated parts previously raised IndexError while
+        # building the legend initials, killing every board render.
+        hostile = replace(
+            case, cell_features={(2, 2): ("salt__stain", "stain_", "_x")}
+        )
+        data = render_board_png(hostile, CaseGeometry.from_case(hostile))
+        assert data.startswith(PNG_MAGIC)
+
+    def test_many_features_do_not_explode_the_image(self, case, geo):
+        import io
+        from dataclasses import replace
+
+        from PIL import Image
+
+        # The legend grew one line per distinct feature with no cap, so a
+        # case could balloon the rendered image to hundreds of megabytes.
+        hostile = replace(
+            case,
+            cell_features={(2, 2): tuple(f"feature_{i}" for i in range(2000))},
+        )
+        data = render_board_png(hostile, CaseGeometry.from_case(hostile))
+        image = Image.open(io.BytesIO(data))
+        assert image.height < 2000, f"legend grew the board to {image.height}px"
+
+
 class TestFontFallback:
     def test_render_without_system_fonts(self, case, geo, monkeypatch):
         # Force every truetype lookup to fail so the default font path runs.

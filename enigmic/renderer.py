@@ -37,6 +37,12 @@ _MARGIN_TOP = 44
 _MARGIN_RIGHT = 20
 _LEGEND_PAD = 14
 
+#: Caps on the legend so a case with pathological data cannot make the
+#: rendered image grow without bound.
+_MAX_LEGEND_FEATURES = 12
+_MAX_LEGEND_OBJECTS = 16
+_MAX_LEGEND_LINES = 8
+
 # A colorblind-friendly pastel palette for room backgrounds.  Rooms are also
 # labeled with their names, so color is never the only signal.
 _ROOM_COLORS = [
@@ -153,13 +159,21 @@ def _wrap_line(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont,
 def _legend_lines(case: Case) -> list[str]:
     lines: list[str] = []
     if case.objects:
-        objects = ", ".join(
-            f"{obj.symbol or obj.id[:2].upper()} = {obj.name}" for obj in case.objects
-        )
-        lines.append(f"Objects: {objects}")
+        shown_objects = [
+            f"{obj.symbol or obj.id[:2].upper()} = {obj.name[:40]}"
+            for obj in case.objects[:_MAX_LEGEND_OBJECTS]
+        ]
+        hidden = len(case.objects) - len(shown_objects)
+        if hidden > 0:
+            shown_objects.append(f"+{hidden} more")
+        lines.append("Objects: " + ", ".join(shown_objects))
     if case.cell_features:
         features = sorted({name for names in case.cell_features.values() for name in names})
-        lines.append("Floor: " + ", ".join(f.replace("_", " ") for f in features))
+        shown = [f.replace("_", " ") for f in features[:_MAX_LEGEND_FEATURES]]
+        remaining = len(features) - len(shown)
+        if remaining > 0:
+            shown.append(f"+{remaining} more")
+        lines.append("Floor: " + ", ".join(shown))
     lines.append(
         "Dark token = victim, light tokens = suspects, "
         "thick dark red edge = wall, hatched cell = blocked."
@@ -183,7 +197,7 @@ def _draw_background(case: Case, geometry: CaseGeometry) -> Image.Image:
         for raw in _legend_lines(case)
         for wrapped in _wrap_line(measurer, raw, legend_font,
                                   width - _MARGIN_LEFT - _MARGIN_RIGHT)
-    ]
+    ][:_MAX_LEGEND_LINES]
     legend_height = _LEGEND_PAD * 2 + len(legend_lines) * 20
     height = _MARGIN_TOP + board_px + legend_height + 8
 
@@ -207,8 +221,12 @@ def _draw_background(case: Case, geometry: CaseGeometry) -> Image.Image:
         for y in range(y0 + inset, y1 - inset, 8):
             draw.line([(x0 + inset, y), (x0 + inset, y + 3)], fill=_TEXT_MUTED, width=1)
             draw.line([(x1 - inset, y), (x1 - inset, y + 3)], fill=_TEXT_MUTED, width=1)
-        initials = "/".join("".join(part[0] for part in name.split("_"))[:3].upper()
-                            for name in names)
+        # Skip empty parts: "salt__stain" or a trailing underscore is an
+        # ordinary authoring typo and must not crash the render.
+        initials = "/".join(
+            "".join(part[0] for part in name.split("_") if part)[:3].upper()
+            for name in names
+        )
         draw.text((x0 + 8, y1 - 8), initials, font=tiny_font,
                   fill=_TEXT_MUTED, anchor="lb")
 
@@ -279,21 +297,35 @@ def _draw_background(case: Case, geometry: CaseGeometry) -> Image.Image:
             name = name[: max_chars - 1] + "."
         draw.text((x0 + 5, y0 + 3), name, font=small_font, fill=_TEXT_MUTED)
 
-    # Object symbols.
+    # Object symbols.  A blocking object owns its cell, so it is drawn in the
+    # middle; a walkable object shares the cell with a possible character
+    # token, so it is tucked into the bottom-right corner where the round
+    # token cannot cover it (feature initials use bottom-left, notes use
+    # top-right, room labels use top-left).
     for game_object in case.objects:
         x0, y0, x1, y1 = _cell_box(game_object.cell, cell_px)
         symbol = game_object.symbol or game_object.id[:2].upper()
-        box_w = max(26, len(symbol) * 12 + 8)
-        bx0 = x0 + (cell_px - box_w) / 2
-        by0 = y0 + cell_px / 2 - 12
+        if game_object.blocks_movement:
+            box_w = max(26, len(symbol) * 12 + 8)
+            bx0 = x0 + (cell_px - box_w) / 2
+            by0 = y0 + cell_px / 2 - 12
+            box_h = 24
+            font = small_font
+        else:
+            box_w = max(22, len(symbol) * 9 + 6)
+            box_h = 18
+            bx0 = x1 - box_w - 4
+            by0 = y1 - box_h - 4
+            font = tiny_font
         draw.rounded_rectangle(
-            (bx0, by0, bx0 + box_w, by0 + 24),
+            (bx0, by0, bx0 + box_w, by0 + box_h),
             radius=5,
             fill=(235, 228, 214),
             outline=_TEXT_DARK,
             width=2,
         )
-        _text_center(draw, (bx0 + box_w / 2, by0 + 12), symbol, small_font, _TEXT_DARK)
+        _text_center(draw, (bx0 + box_w / 2, by0 + box_h / 2), symbol, font,
+                     _TEXT_DARK)
 
     # Legend.
     y = _MARGIN_TOP + board_px + _LEGEND_PAD
@@ -305,7 +337,10 @@ def _draw_background(case: Case, geometry: CaseGeometry) -> Image.Image:
 
 
 def _get_background(case: Case, geometry: CaseGeometry) -> Image.Image:
-    key = (case.id, case.version, case.size)
+    # Content-keyed: see Case.fingerprint.  Two guilds can hold different
+    # custom cases under one ID, so an ID-based key would serve one guild's
+    # board to another.
+    key = (case.id, case.fingerprint)
     cached = _background_cache.get(key)
     if cached is None:
         cached = _draw_background(case, geometry)

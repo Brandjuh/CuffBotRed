@@ -162,12 +162,24 @@
   ],
   "walls": [
     [
+      "B1",
+      "C1"
+    ],
+    [
+      "E1",
+      "F1"
+    ],
+    [
       "D2",
       "E2"
     ],
     [
       "D3",
       "E3"
+    ],
+    [
+      "A4",
+      "B4"
     ],
     [
       "C4",
@@ -184,6 +196,10 @@
     [
       "E5",
       "E6"
+    ],
+    [
+      "B7",
+      "C7"
     ]
   ],
   "characters": [
@@ -248,9 +264,9 @@
   "clues": [
     {
       "owner": "victim_konrad",
-      "type": "north_of_character",
-      "character_id": "suspect_rosa",
-      "text": "Konrad was found somewhere north of Rosa."
+      "type": "east_of_character",
+      "character_id": "suspect_britta",
+      "text": "Konrad was found somewhere east of Britta."
     },
     {
       "owner": "suspect_britta",
@@ -260,33 +276,42 @@
     },
     {
       "owner": "suspect_britta",
-      "type": "east_of_character",
-      "character_id": "suspect_emile",
-      "text": "Britta was somewhere east of Emile."
+      "type": "west_of_character",
+      "character_id": "suspect_sofia",
+      "text": "Britta was somewhere west of Sofia."
     },
     {
       "owner": "suspect_britta",
-      "type": "west_of_character",
-      "character_id": "suspect_nils",
-      "text": "Britta was somewhere west of Nils."
+      "type": "not_beside_object",
+      "object_id": "fireplace",
+      "text": "Britta was not beside the stone fireplace."
     },
     {
       "owner": "suspect_emile",
       "type": "west_of_character",
-      "character_id": "suspect_rosa",
-      "text": "Emile was somewhere west of Rosa."
+      "character_id": "suspect_britta",
+      "text": "Emile was somewhere west of Britta."
+    },
+    {
+      "owner": "suspect_emile",
+      "type": "north_of_character",
+      "character_id": "suspect_sofia",
+      "text": "Emile was somewhere north of Sofia."
     },
     {
       "owner": "suspect_sofia",
-      "type": "west_of_character",
-      "character_id": "victim_konrad",
-      "text": "Sofia was somewhere west of Konrad."
-    },
-    {
-      "owner": "suspect_sofia",
-      "type": "south_of_character",
-      "character_id": "suspect_emile",
-      "text": "Sofia was somewhere south of Emile."
+      "type": "any_of",
+      "constraints": [
+        {
+          "type": "in_room",
+          "room_id": "great_hall"
+        },
+        {
+          "type": "in_room",
+          "room_id": "guest_wing"
+        }
+      ],
+      "text": "Sofia was either in the Great Hall or the Guest Wing."
     },
     {
       "owner": "suspect_sofia",
@@ -296,15 +321,9 @@
     },
     {
       "owner": "suspect_sofia",
-      "type": "east_of_character",
-      "character_id": "suspect_nils",
-      "text": "Sofia was somewhere east of Nils."
-    },
-    {
-      "owner": "suspect_sofia",
-      "type": "west_of_character",
-      "character_id": "suspect_yuri",
-      "text": "Sofia was somewhere west of Yuri."
+      "type": "south_of_object",
+      "object_id": "trophy",
+      "text": "Sofia was somewhere south of the antler trophy."
     },
     {
       "owner": "suspect_nils",
@@ -313,16 +332,46 @@
       "text": "Nils was somewhere north of Konrad."
     },
     {
-      "owner": "suspect_rosa",
+      "owner": "suspect_nils",
       "type": "west_of_character",
+      "character_id": "suspect_sofia",
+      "text": "Nils was somewhere west of Sofia."
+    },
+    {
+      "owner": "suspect_nils",
+      "type": "south_of_character",
+      "character_id": "suspect_yuri",
+      "text": "Nils was somewhere south of Yuri."
+    },
+    {
+      "owner": "suspect_rosa",
+      "type": "in_column",
+      "column": "F",
+      "text": "Rosa was in column F."
+    },
+    {
+      "owner": "suspect_rosa",
+      "type": "south_of_character",
       "character_id": "victim_konrad",
-      "text": "Rosa was somewhere west of Konrad."
+      "text": "Rosa was somewhere south of Konrad."
+    },
+    {
+      "owner": "suspect_rosa",
+      "type": "same_room_as_character",
+      "character_id": "victim_konrad",
+      "text": "Rosa was in the same room as Konrad."
     },
     {
       "owner": "suspect_yuri",
-      "type": "north_of_character",
-      "character_id": "suspect_nils",
-      "text": "Yuri was somewhere north of Nils."
+      "type": "east_of_character",
+      "character_id": "suspect_sofia",
+      "text": "Yuri was somewhere east of Sofia."
+    },
+    {
+      "owner": "suspect_yuri",
+      "type": "north_of_object",
+      "object_id": "ski_rack",
+      "text": "Yuri was somewhere north of the ski rack."
     }
   ],
   "solution": {

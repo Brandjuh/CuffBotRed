@@ -11,5 +11,5 @@
     "hidden": false,
     "disabled": false,
     "type": "COG",
-    "end_user_data_statement": "This cog stores Discord user IDs together with puzzle progress (active games), completion statistics, daily-case records, and achievement records. It does not store message content, email addresses, IP addresses, or any data from outside Discord. Users can request deletion of their data through Red's standard data deletion commands, which removes their active games, statistics, daily records, and leaderboard entries."
+    "end_user_data_statement": "This cog stores Discord user IDs together with puzzle progress (active games), completion statistics, and daily-case records. It does not store message content, email addresses, IP addresses, or any data from outside Discord. Users can request deletion of their data through Red's standard data deletion commands, which removes their active games, statistics, daily records, and leaderboard entries."
 }

@@ -294,6 +294,128 @@ class TestHostileCustomCase:
         assert len(embed) <= MAX_EMBED_TOTAL
 
 
+class TestConfigSchemaRegressions:
+    """Regressions that only reproduce against a real Config backend."""
+
+    def test_member_data_is_readable_while_a_game_is_stored(self, cog):
+        """`active_game` is a scalar default written as a dict.
+
+        Reading the whole member group merges defaults and raises TypeError
+        once a game exists, which took down `enigmic stats` for any player
+        mid-case.  Every read must therefore go through the leaves.
+        """
+        case = BUNDLED_CASES[0]
+        game = _make_game(case, full=True)
+
+        async def scenario():
+            member = cog.config.member_from_ids(1, 3)
+            await member.active_game.set(game.to_dict())
+            # The leaf reads the cog actually performs must all succeed.
+            completed = await member.completed_cases()
+            recent = await member.recent_case_ids()
+            stored = await member.active_game()
+            return completed, recent, stored
+
+        completed, recent, stored = asyncio.run(scenario())
+        assert completed == {}
+        assert recent == []
+        assert stored["case_id"] == case.id
+
+    def test_case_selection_works_with_a_game_in_progress(self, cog):
+        case = BUNDLED_CASES[0]
+        game = _make_game(case, full=True)
+
+        async def scenario():
+            await cog.config.member_from_ids(1, 3).active_game.set(game.to_dict())
+            # This is the path that crashed: it previously called .all().
+            return await cog._pick_from_pool(1, 3, list(cog._bundled_cases))
+
+        picked = asyncio.run(scenario())
+        assert picked.id in cog._bundled_cases
+
+    def test_daily_completion_is_recorded_in_every_guild(self, cog):
+        """A player solving the daily in a second guild belongs on its board."""
+        case = BUNDLED_CASES[0]
+
+        async def scenario():
+            for guild_id in (111, 222):
+                game = _make_game(case, full=True)
+                game.guild_id = guild_id
+                game.daily_date = "2026-08-05"
+                await cog._record_daily_completion(game, 61.0)
+            return [
+                await cog.config.guild_from_id(guild_id).daily_records()
+                for guild_id in (111, 222)
+            ]
+
+        first, second = asyncio.run(scenario())
+        assert "3" in (first.get("2026-08-05") or {})
+        assert "3" in (second.get("2026-08-05") or {}), (
+            "the second guild's daily leaderboard silently lost the completion"
+        )
+
+    def test_daily_replay_does_not_duplicate_the_personal_record(self, cog):
+        case = BUNDLED_CASES[0]
+
+        async def scenario():
+            for seconds in (61.0, 10.0):
+                game = _make_game(case, full=True)
+                game.daily_date = "2026-08-05"
+                await cog._record_daily_completion(game, seconds)
+            user_conf = cog.config.user_from_id(3)
+            return await user_conf.daily_records(), await user_conf.daily_current_streak()
+
+        records, streak = asyncio.run(scenario())
+        assert records["2026-08-05"]["seconds"] == 61.0, "replay overwrote the record"
+        assert streak == 1, "replay inflated the streak"
+
+    def test_deleting_user_data_removes_every_trace(self, cog):
+        case = BUNDLED_CASES[0]
+        game = _make_game(case, full=True)
+
+        async def scenario():
+            await cog.config.member_from_ids(1, 3).active_game.set(game.to_dict())
+            await cog.config.user_from_id(3).total_started.set(5)
+            async with cog.config.guild_from_id(1).daily_records() as records:
+                records["2026-08-05"] = {"3": {"completed": True}}
+            await cog.red_delete_data_for_user(requester="user", user_id=3)
+            return (
+                await cog.config.member_from_ids(1, 3).active_game(),
+                await cog.config.user_from_id(3).total_started(),
+                await cog.config.guild_from_id(1).daily_records(),
+            )
+
+        active, started, daily = asyncio.run(scenario())
+        assert active is None
+        assert started == 0
+        assert "3" not in (daily.get("2026-08-05") or {})
+
+
+class TestCacheIsolation:
+    def test_geometry_cache_does_not_bleed_between_same_id_cases(self, cog):
+        """Custom cases are per-guild, so an ID is not a unique cache key."""
+        from dataclasses import replace
+
+        first, second = BUNDLED_CASES[0], BUNDLED_CASES[1]
+        disguised = replace(second, id=first.id, version=first.version)
+        geometry_a = cog._geometry(first)
+        geometry_b = cog._geometry(disguised)
+        assert geometry_a is not geometry_b
+        assert geometry_a.walkable != geometry_b.walkable or first.size != second.size
+
+    def test_rendered_background_differs_for_same_id_cases(self, cog):
+        pytest.importorskip("PIL")
+        from dataclasses import replace
+
+        from enigmic.renderer import render_board_png
+
+        first, second = BUNDLED_CASES[0], BUNDLED_CASES[1]
+        disguised = replace(second, id=first.id, version=first.version)
+        png_a = render_board_png(first, cog._geometry(first))
+        png_b = render_board_png(disguised, cog._geometry(disguised))
+        assert png_a != png_b, "one case's board was served for another"
+
+
 class TestGameStatePersistence:
     def test_active_game_round_trips_through_config_shape(self, cog):
         import json

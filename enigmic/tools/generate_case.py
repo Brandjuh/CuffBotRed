@@ -31,13 +31,65 @@ import json
 import random
 import sys
 from pathlib import Path
+from typing import Iterable
 
 from enigmic.constants import IMPORT_NODE_LIMIT, IMPORT_TIME_LIMIT, ClueType, Role
 from enigmic.constraints import CaseGeometry, Tri, evaluate
-from enigmic.coordinates import Cell, format_coordinate
+from enigmic.coordinates import Cell, format_coordinate, is_orthogonally_adjacent
 from enigmic.models import Case, Character, Clue
 from enigmic.solver import SolverStatus, solve
 from enigmic.validator import validate_case
+
+#: Clue families the minimizer must not eliminate entirely.  Without this the
+#: greedy pass collapses every case onto whichever family survives longest
+#: (in practice the plain directional clues), leaving rooms, objects, walls
+#: and floor features as decoration that no clue ever references.
+CLUE_FAMILIES: dict[str, frozenset[ClueType]] = {
+    "room": frozenset({
+        ClueType.IN_ROOM, ClueType.NOT_IN_ROOM,
+        ClueType.SAME_ROOM_AS_CHARACTER, ClueType.DIFFERENT_ROOM_FROM_CHARACTER,
+        ClueType.IN_SAME_ROOM_AS_OBJECT, ClueType.NOT_IN_SAME_ROOM_AS_OBJECT,
+    }),
+    # Adjacency is the only family walls can influence, so a case without one
+    # of these renders a wall legend that affects nothing.
+    # Only object adjacency is usable: two characters can never be beside
+    # each other (see build_clue_pool), so walls can only ever influence a
+    # character-to-object relationship.
+    "adjacency": frozenset({
+        ClueType.BESIDE_OBJECT, ClueType.NOT_BESIDE_OBJECT,
+    }),
+    "object": frozenset({
+        ClueType.BESIDE_OBJECT, ClueType.NOT_BESIDE_OBJECT,
+        ClueType.NORTH_OF_OBJECT, ClueType.SOUTH_OF_OBJECT,
+        ClueType.EAST_OF_OBJECT, ClueType.WEST_OF_OBJECT,
+        ClueType.IN_SAME_ROOM_AS_OBJECT, ClueType.NOT_IN_SAME_ROOM_AS_OBJECT,
+    }),
+    "compound": frozenset({
+        ClueType.ALL_OF, ClueType.ANY_OF, ClueType.EXACTLY_ONE_OF,
+    }),
+    "feature": frozenset({ClueType.ON_FEATURE, ClueType.NOT_ON_FEATURE}),
+}
+
+#: Minimum number of *distinct* clue kinds each tier should retain.  Pure
+#: minimisation drives this to one or two, which produces a valid but
+#: monotonous puzzle.
+MIN_DISTINCT_KINDS: dict[str, int] = {
+    "beginner": 4,
+    "easy": 5,
+    "normal": 6,
+    "hard": 7,
+    "expert": 8,
+}
+
+#: Families each difficulty tier should exercise, when the solution admits
+#: any true clue of that family at all.
+REQUIRED_FAMILIES: dict[str, tuple[str, ...]] = {
+    "beginner": ("room", "adjacency"),
+    "easy": ("room", "adjacency", "object"),
+    "normal": ("room", "adjacency", "object", "compound"),
+    "hard": ("room", "adjacency", "object", "compound"),
+    "expert": ("room", "adjacency", "object", "compound", "feature"),
+}
 
 #: Clue kinds ranked from most to least revealing.  During minimization the
 #: most revealing clues are offered up for removal first, so the surviving
@@ -280,14 +332,12 @@ def build_clue_pool(
             if target == owner:
                 continue
             target_cell = solution[target]
-            if geometry.beside(cell, target_cell):
-                pool.append(
-                    _simple(owner, ClueType.BESIDE_CHARACTER, character_id=target)
-                )
-            elif rng.random() < 0.35:
-                pool.append(
-                    _simple(owner, ClueType.NOT_BESIDE_CHARACTER, character_id=target)
-                )
+            # Two characters can never be orthogonally adjacent: adjacency
+            # requires sharing a row or a column, and the puzzle allows
+            # neither.  So beside_character is unsatisfiable and
+            # not_beside_character is a tautology - emitting either would
+            # give the player a clue that reads meaningfully but says
+            # nothing.  Adjacency clues are therefore object-only.
             if cell[0] < target_cell[0]:
                 pool.append(
                     _simple(owner, ClueType.NORTH_OF_CHARACTER, character_id=target)
@@ -304,16 +354,9 @@ def build_clue_pool(
                 pool.append(
                     _simple(owner, ClueType.WEST_OF_CHARACTER, character_id=target)
                 )
-            if cell[1] == target_cell[1] and cell[0] < target_cell[0]:
-                pool.append(
-                    _simple(owner, ClueType.DIRECTLY_NORTH_OF_CHARACTER,
-                            character_id=target)
-                )
-            if cell[0] == target_cell[0] and cell[1] < target_cell[1]:
-                pool.append(
-                    _simple(owner, ClueType.DIRECTLY_WEST_OF_CHARACTER,
-                            character_id=target)
-                )
+            # directly_* between two characters requires a shared column
+            # (north/south) or row (east/west); both are forbidden, so these
+            # conditions can never hold and are deliberately not emitted.
             if geometry.same_room(cell, target_cell):
                 pool.append(
                     _simple(owner, ClueType.SAME_ROOM_AS_CHARACTER,
@@ -327,9 +370,23 @@ def build_clue_pool(
 
         for game_object in skeleton.objects:
             object_cell = game_object.cell
+            adjacent = is_orthogonally_adjacent(cell, object_cell)
             if geometry.beside(cell, object_cell):
                 pool.append(
                     _simple(owner, ClueType.BESIDE_OBJECT, object_id=game_object.id)
+                )
+            elif adjacent:
+                # Geometrically adjacent but wall-separated: this clue is
+                # true only because of the wall, so it makes the wall
+                # load-bearing rather than decorative.
+                pool.append(
+                    _simple(owner, ClueType.NOT_BESIDE_OBJECT,
+                            object_id=game_object.id)
+                )
+            elif rng.random() < 0.3:
+                pool.append(
+                    _simple(owner, ClueType.NOT_BESIDE_OBJECT,
+                            object_id=game_object.id)
                 )
             if cell[0] < object_cell[0] and rng.random() < 0.5:
                 pool.append(
@@ -378,6 +435,15 @@ def _with_clues(skeleton: Case, clues: list[Clue], solution: dict[str, Cell],
     )
 
 
+def _family_counts(clues: Iterable[Clue]) -> dict[str, int]:
+    counts = {name: 0 for name in CLUE_FAMILIES}
+    for clue in clues:
+        for name, kinds in CLUE_FAMILIES.items():
+            if clue.kind in kinds:
+                counts[name] += 1
+    return counts
+
+
 def minimize_clues(
     skeleton: Case,
     solution: dict[str, Cell],
@@ -387,13 +453,43 @@ def minimize_clues(
     rng: random.Random,
     *,
     passes: int = 2,
+    required_families: Iterable[str] = (),
+    keep_ids: frozenset[int] = frozenset(),
+    min_distinct_kinds: int = 0,
 ) -> list[Clue]:
     """Greedily drop clues while the puzzle stays unique.
 
-    The most revealing clues are dropped first; a clue is kept when removing
-    it would break uniqueness or strand its owner without any clue.
+    The most revealing clues are dropped first.  A clue is kept when removing
+    it would break uniqueness, strand its owner without any clue, or empty a
+    required clue family (so every tier keeps a mix of deduction kinds rather
+    than collapsing onto one).
     """
     clues = list(pool)
+    # Only demand families the solution can actually supply a true clue for.
+    available = _family_counts(pool)
+    protected = tuple(
+        name for name in required_families if available.get(name, 0) > 0
+    )
+    # keep_ids marks clues whose truth depends on the declared walls; keeping
+    # at least one stops minimisation from reducing the walls to decoration.
+    want_wall_clue = any(id(c) in keep_ids for c in pool)
+
+    # Choose up front which clue kinds this case will keep.  A pure count
+    # floor is not enough: removal priority is fixed, so the same handful of
+    # kinds would survive in every case and the whole bundle would read the
+    # same.  Sampling the protected kinds per case spreads the variety.
+    available_kinds = {c.kind for c in pool}
+    plain_directional = {
+        ClueType.NORTH_OF_CHARACTER, ClueType.SOUTH_OF_CHARACTER,
+        ClueType.EAST_OF_CHARACTER, ClueType.WEST_OF_CHARACTER,
+    }
+    distinctive = sorted(
+        (k for k in available_kinds if k not in plain_directional),
+        key=lambda k: k.value,
+    )
+    wanted_kinds = set(
+        rng.sample(distinctive, min(len(distinctive), max(0, min_distinct_kinds - 2)))
+    )
     for _ in range(passes):
         order = sorted(
             range(len(clues)),
@@ -408,6 +504,18 @@ def minimize_clues(
             owners = {c.owner for c in candidate}
             if clue.owner not in owners:
                 continue  # every character must keep at least one clue
+            remaining = _family_counts(candidate)
+            if any(remaining[name] == 0 for name in protected):
+                continue  # keep at least one clue of every required family
+            if want_wall_clue and not any(id(c) in keep_ids for c in candidate):
+                continue  # keep at least one wall-dependent clue
+            kinds = {c.kind for c in candidate}
+            if clue.kind in wanted_kinds and clue.kind not in kinds:
+                continue  # keep at least one clue of each protected kind
+            if min_distinct_kinds and len(kinds) < min(
+                min_distinct_kinds, len(available_kinds)
+            ):
+                continue  # keep the puzzle's clue kinds varied
             case = _with_clues(skeleton, candidate, solution, killer_id)
             # Solve under the strict import budget so every clue set we keep
             # is guaranteed to re-validate within that budget later.
@@ -463,8 +571,22 @@ def generate_case(
             f"(status: {full_result.status.value}); seed {seed} is unusable."
         )
 
+    # A clue is wall-dependent when removing the walls changes its truth.
+    from dataclasses import replace as _replace
+
+    geometry_no_walls = CaseGeometry.from_case(_replace(skeleton, walls=frozenset()))
+    wall_ids = frozenset(
+        id(clue)
+        for clue in pool
+        if evaluate(clue, solution, geometry)
+        is not evaluate(clue, solution, geometry_no_walls)
+    )
+
     clues = minimize_clues(
-        skeleton, solution, killer_id, pool, geometry, rng, passes=passes
+        skeleton, solution, killer_id, pool, geometry, rng, passes=passes,
+        required_families=REQUIRED_FAMILIES.get(skeleton.difficulty.value, ()),
+        keep_ids=wall_ids,
+        min_distinct_kinds=MIN_DISTINCT_KINDS.get(skeleton.difficulty.value, 0),
     )
     # Attach display text now that the final set is known.
     clues = [

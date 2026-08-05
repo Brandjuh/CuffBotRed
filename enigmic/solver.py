@@ -221,6 +221,10 @@ class _Search:
         immediately rejected.
         """
         row, col = cell
+        if not (0 <= row < self.size and 0 <= col < self.size):
+            # Off-board fixed placements are simply unsatisfiable; solve() is
+            # documented to report NO_SOLUTION rather than raise for these.
+            return False
         bit = 1 << (row * self.size + col)
         if not (self.static_domains[char_id] & bit):
             return False

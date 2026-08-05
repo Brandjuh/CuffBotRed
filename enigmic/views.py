@@ -9,6 +9,7 @@ storage, which keeps reloads and concurrent clicks safe.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 import discord
@@ -19,6 +20,8 @@ from .models import ActiveGame, Case
 
 if TYPE_CHECKING:
     from .enigmic import Enigmic
+
+log = logging.getLogger("red.cuffbotred.enigmic.views")
 
 
 class GameButton(discord.ui.Button["EnigmicGameView"]):
@@ -141,7 +144,9 @@ class CoordinateModal(discord.ui.Modal):
         size: int,
         callback: Callable[[discord.Interaction, str], Awaitable[None]],
     ) -> None:
-        super().__init__(title=title[:45], timeout=300)
+        # Discord keeps a modal usable for the full 15-minute interaction
+        # token lifetime; a shorter timeout drops the player's submission.
+        super().__init__(title=title[:45], timeout=15 * 60)
         last = f"{'ABCDEFGH'[size - 1]}{size}"
         self.coordinate: discord.ui.TextInput = discord.ui.TextInput(
             label=f"Coordinate (A1 to {last})",
@@ -165,6 +170,16 @@ class ConfirmView(discord.ui.View):
         super().__init__(timeout=timeout)
         self.author_id = author_id
         self.value: bool | None = None
+
+    async def on_error(
+        self,
+        interaction: discord.Interaction,
+        error: Exception,
+        item: discord.ui.Item,
+    ) -> None:
+        log.exception("Confirmation view failed", exc_info=error)
+        self.value = False
+        self.stop()
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -216,6 +231,14 @@ class NextCaseView(discord.ui.View):
             )
             return
         await self.cog.handle_next_case(interaction)
+
+    async def on_error(
+        self,
+        interaction: discord.Interaction,
+        error: Exception,
+        item: discord.ui.Item,
+    ) -> None:
+        await self.cog.handle_view_error(interaction, error)
 
     async def on_timeout(self) -> None:
         for item in self.children:

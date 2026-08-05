@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from enigmic.constants import CASES_DIR, Difficulty, Role
+from enigmic.constants import CASES_DIR, ClueType, Difficulty, Role
 from enigmic.constraints import CaseGeometry, Tri, evaluate
 from enigmic.game import derive_murderer
 from enigmic.models import iter_case_files, load_case_file
@@ -39,6 +39,88 @@ def test_bundle_composition():
     # Case IDs must be unique across the bundle.
     ids = [case.id for case in cases]
     assert len(set(ids)) == len(ids)
+
+
+class TestClueVariety:
+    """The shipped content must exercise the deduction the cog advertises.
+
+    A clue minimizer left to itself collapses every case onto whichever clue
+    family survives longest, which produces valid puzzles whose rooms,
+    objects, walls and floor features are never referenced by any clue - the
+    murder-mystery framing then being decoration rather than deduction.
+    """
+
+    def test_bundle_uses_a_wide_range_of_clue_types(self):
+        used = set()
+        for path in CASE_FILES:
+            for clue in load_case_file(path).clues:
+                used.add(clue.kind)
+                used.update(child.kind for child in clue.children)
+        assert len(used) >= 12, (
+            f"the bundle only exercises {len(used)} clue types: "
+            f"{sorted(k.value for k in used)}"
+        )
+
+    @pytest.mark.parametrize("path", CASE_FILES, ids=lambda p: p.stem)
+    def test_each_case_mixes_clue_families(self, path):
+        case = load_case_file(path)
+        kinds = {clue.kind for clue in case.clues}
+        assert len(kinds) >= 3, (
+            f"{case.id} relies on only {sorted(k.value for k in kinds)}"
+        )
+
+    @pytest.mark.parametrize("path", CASE_FILES, ids=lambda p: p.stem)
+    def test_no_degenerate_character_adjacency_clues(self, path):
+        # These read as real constraints but are structurally always true
+        # (or always false), so they would waste the player's reasoning.
+        case = load_case_file(path)
+        kinds = {clue.kind for clue in case.clues}
+        kinds |= {c.kind for clue in case.clues for c in clue.children}
+        assert not kinds & {ClueType.BESIDE_CHARACTER,
+                            ClueType.NOT_BESIDE_CHARACTER}
+
+    @pytest.mark.parametrize("path", CASE_FILES, ids=lambda p: p.stem)
+    def test_declared_walls_actually_matter(self, path):
+        """A wall that changes no clue is decoration the rules promise means something."""
+        from dataclasses import replace
+
+        from enigmic.constraints import CaseGeometry, evaluate
+
+        case = load_case_file(path)
+        if not case.walls:
+            pytest.skip("case declares no walls")
+        with_walls = CaseGeometry.from_case(case)
+        without = CaseGeometry.from_case(replace(case, walls=frozenset()))
+        sensitive = [
+            clue for clue in case.clues
+            if evaluate(clue, case.solution, with_walls)
+            is not evaluate(clue, case.solution, without)
+        ]
+        assert sensitive, (
+            f"{case.id} declares {len(case.walls)} walls that no clue depends "
+            f"on, so the board draws a wall legend that affects nothing"
+        )
+
+    @pytest.mark.parametrize("path", CASE_FILES, ids=lambda p: p.stem)
+    def test_rooms_and_objects_are_referenced_by_clues(self, path):
+        case = load_case_file(path)
+        referenced_rooms = set()
+        referenced_objects = set()
+        for clue in case.clues:
+            referenced_rooms |= clue.referenced_rooms()
+            referenced_objects |= clue.referenced_objects()
+        room_family = {
+            ClueType.IN_ROOM, ClueType.NOT_IN_ROOM,
+            ClueType.SAME_ROOM_AS_CHARACTER,
+            ClueType.DIFFERENT_ROOM_FROM_CHARACTER,
+            ClueType.IN_SAME_ROOM_AS_OBJECT,
+            ClueType.NOT_IN_SAME_ROOM_AS_OBJECT,
+        }
+        kinds = {clue.kind for clue in case.clues}
+        kinds |= {c.kind for clue in case.clues for c in clue.children}
+        assert referenced_rooms or (kinds & room_family), (
+            f"{case.id} defines rooms that no clue ever reasons about"
+        )
 
 
 @pytest.mark.parametrize("path", CASE_FILES, ids=lambda p: p.stem)

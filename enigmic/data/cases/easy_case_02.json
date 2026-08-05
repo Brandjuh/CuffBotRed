@@ -103,8 +103,16 @@
   ],
   "walls": [
     [
+      "D1",
+      "E1"
+    ],
+    [
       "C2",
       "D2"
+    ],
+    [
+      "A3",
+      "B3"
     ],
     [
       "B4",
@@ -158,58 +166,70 @@
     {
       "owner": "victim_ruth",
       "type": "east_of_character",
-      "character_id": "suspect_jasper",
-      "text": "Ruth was found somewhere east of Jasper."
+      "character_id": "suspect_dora",
+      "text": "Ruth was found somewhere east of Dora."
+    },
+    {
+      "owner": "victim_ruth",
+      "type": "same_room_as_character",
+      "character_id": "suspect_emil",
+      "text": "Ruth was found in the same room as Emil."
+    },
+    {
+      "owner": "victim_ruth",
+      "type": "not_beside_object",
+      "object_id": "spotlight",
+      "text": "Ruth was found not beside the spotlight rig."
     },
     {
       "owner": "suspect_jasper",
-      "type": "north_of_character",
+      "type": "west_of_character",
       "character_id": "victim_ruth",
-      "text": "Jasper was somewhere north of Ruth."
+      "text": "Jasper was somewhere west of Ruth."
     },
     {
       "owner": "suspect_dora",
-      "type": "south_of_character",
-      "character_id": "suspect_emil",
-      "text": "Dora was somewhere south of Emil."
-    },
-    {
-      "owner": "suspect_emil",
-      "type": "west_of_character",
+      "type": "north_of_character",
       "character_id": "suspect_jasper",
-      "text": "Emil was somewhere west of Jasper."
+      "text": "Dora was somewhere north of Jasper."
     },
     {
       "owner": "suspect_emil",
       "type": "south_of_character",
-      "character_id": "suspect_faye",
-      "text": "Emil was somewhere south of Faye."
+      "character_id": "victim_ruth",
+      "text": "Emil was somewhere south of Ruth."
+    },
+    {
+      "owner": "suspect_emil",
+      "type": "east_of_character",
+      "character_id": "victim_ruth",
+      "text": "Emil was somewhere east of Ruth."
+    },
+    {
+      "owner": "suspect_emil",
+      "type": "south_of_object",
+      "object_id": "spotlight",
+      "text": "Emil was somewhere south of the spotlight rig."
     },
     {
       "owner": "suspect_faye",
-      "type": "south_of_character",
+      "type": "in_column",
+      "column": "A",
+      "text": "Faye was in column A."
+    },
+    {
+      "owner": "suspect_faye",
+      "type": "north_of_character",
       "character_id": "suspect_jasper",
-      "text": "Faye was somewhere south of Jasper."
-    },
-    {
-      "owner": "suspect_faye",
-      "type": "west_of_character",
-      "character_id": "suspect_dora",
-      "text": "Faye was somewhere west of Dora."
-    },
-    {
-      "owner": "suspect_faye",
-      "type": "west_of_character",
-      "character_id": "suspect_emil",
-      "text": "Faye was somewhere west of Emil."
+      "text": "Faye was somewhere north of Jasper."
     }
   ],
   "solution": {
-    "suspect_dora": "B5",
-    "suspect_emil": "C4",
-    "suspect_faye": "A2",
-    "suspect_jasper": "D1",
-    "victim_ruth": "E3"
+    "suspect_dora": "C3",
+    "suspect_emil": "E2",
+    "suspect_faye": "A4",
+    "suspect_jasper": "B5",
+    "victim_ruth": "D1"
   },
   "killer_id": "suspect_emil",
   "author": "Enigmic Cog",

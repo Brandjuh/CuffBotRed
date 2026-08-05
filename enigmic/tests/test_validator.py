@@ -108,6 +108,61 @@ class TestCharacterChecks:
         report = validate_case(case, run_solver=False)
         assert "clue_text_too_long" in error_codes(report)
 
+    def test_overlong_text_fields_rejected(self):
+        from dataclasses import replace
+
+        base = make_test_case(clues=unique_clues())
+        long_title = replace(base, title="T" * 300)
+        assert "title_too_long" in error_codes(
+            validate_case(long_title, run_solver=False)
+        )
+
+        renamed = list(base.characters)
+        renamed[0] = Character(id="suspect_alma", name="A" * 200,
+                               short_name="S" * 60, role=Role.SUSPECT, symbol="A")
+        case = make_test_case(characters=renamed)
+        found = error_codes(validate_case(case, run_solver=False))
+        assert "name_too_long" in found
+        assert "short_name_too_long" in found
+
+    def test_malformed_feature_names_rejected(self):
+        from dataclasses import replace
+
+        base = make_test_case(clues=unique_clues())
+        # "salt__stain" and a trailing underscore are ordinary typos that
+        # previously validated clean and then crashed the renderer.
+        for bad in ("salt__stain", "stain_", "_stain", ""):
+            case = replace(base, cell_features={(2, 2): (bad,)})
+            report = validate_case(case, run_solver=False)
+            assert "invalid_feature_name" in error_codes(report), bad
+
+    def test_too_many_distinct_features_rejected(self):
+        from dataclasses import replace
+
+        base = make_test_case(clues=unique_clues())
+        case = replace(
+            base,
+            cell_features={(2, 2): tuple(f"feature_{i}" for i in range(80))},
+        )
+        assert "too_many_features" in error_codes(
+            validate_case(case, run_solver=False)
+        )
+
+    def test_empty_clue_text_warns(self):
+        from enigmic.models import Clue
+
+        clues = [
+            Clue(owner=c.owner, kind=c.kind, params=c.params, text="",
+                 children=c.children)
+            for c in unique_clues()
+        ]
+        report = validate_case(make_test_case(clues=clues), run_solver=False)
+        assert "empty_clue_text" in {issue.code for issue in report.warnings}
+
+    def test_bundled_style_case_still_passes_the_new_caps(self):
+        report = validate_case(make_test_case(clues=unique_clues()))
+        assert report.ok, report.render()
+
     def test_bad_id_format(self):
         case = make_test_case()
         renamed = list(case.characters)
@@ -199,6 +254,27 @@ class TestClueChecks:
         assert "unknown_character_reference" in found
         assert "unknown_object_reference" in found
         assert "unknown_feature_reference" in found
+
+    def test_character_adjacency_is_reported_as_degenerate(self):
+        """Two characters can never be adjacent under the row/column rule.
+
+        Adjacency needs a shared row or column, and every row and column holds
+        exactly one character, so `beside_character` is unsatisfiable and
+        `not_beside_character` is always true. Both mislead the player.
+        """
+        impossible = list(unique_clues()) + [
+            make_clue("suspect_alma", ClueType.BESIDE_CHARACTER,
+                      character_id="suspect_bruno"),
+        ]
+        report = validate_case(make_test_case(clues=impossible), run_solver=False)
+        assert "unsatisfiable_clue" in error_codes(report)
+
+        vacuous = list(unique_clues()) + [
+            make_clue("suspect_alma", ClueType.NOT_BESIDE_CHARACTER,
+                      character_id="suspect_bruno"),
+        ]
+        report = validate_case(make_test_case(clues=vacuous), run_solver=False)
+        assert "vacuous_clue" in {issue.code for issue in report.warnings}
 
     def test_self_reference_rejected(self):
         clues = list(unique_clues()) + [

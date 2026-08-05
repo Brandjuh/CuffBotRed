@@ -81,6 +81,14 @@ class TestPlacement:
         with pytest.raises(InvalidMove):
             place_character(game, case, geo, "suspect_ghost", (0, 0))
 
+    def test_stale_placement_does_not_block_future_moves(self, game, case, geo):
+        # A re-imported case may rename or drop a character while a game
+        # holds its placement; that must not break every subsequent move.
+        game.placements["suspect_vanished"] = (1, 1)
+        message = place_character(game, case, geo, "suspect_alma", (0, 0))
+        assert "Placed" in message
+        assert game.placements["suspect_alma"] == (0, 0)
+
     def test_remove(self, game, case, geo):
         place_character(game, case, geo, "suspect_alma", (0, 0))
         message = remove_character(game, case, "suspect_alma")

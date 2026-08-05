@@ -110,6 +110,14 @@ class TestFixedPlacements:
         result = solve(case, fixed={"suspect_bruno": (3, 3)})
         assert result.status is SolverStatus.NO_SOLUTION
 
+    def test_off_board_placements_report_no_solution(self):
+        # solve() promises that an illegal fixed placement yields zero
+        # solutions rather than raising, including for corrupted state.
+        case = make_test_case(clues=unique_clues())
+        for cell in [(-1, 0), (0, -1), (99, 99), (-5, -5)]:
+            result = solve(case, fixed={"suspect_bruno": cell})
+            assert result.status is SolverStatus.NO_SOLUTION, cell
+
     def test_unknown_character_rejected(self):
         case = make_test_case(clues=unique_clues())
         result = solve(case, fixed={"suspect_ghost": (0, 0)})

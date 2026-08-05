@@ -78,8 +78,16 @@
   ],
   "walls": [
     [
+      "C1",
+      "D1"
+    ],
+    [
       "B2",
       "C2"
+    ],
+    [
+      "A3",
+      "B3"
     ],
     [
       "C3",
@@ -125,39 +133,51 @@
     {
       "owner": "victim_silas",
       "type": "north_of_character",
-      "character_id": "suspect_nora",
-      "text": "Silas was found somewhere north of Nora."
+      "character_id": "suspect_greta",
+      "text": "Silas was found somewhere north of Greta."
     },
     {
       "owner": "victim_silas",
-      "type": "south_of_character",
+      "type": "east_of_character",
       "character_id": "suspect_greta",
-      "text": "Silas was found somewhere south of Greta."
+      "text": "Silas was found somewhere east of Greta."
     },
     {
       "owner": "suspect_nora",
       "type": "west_of_character",
-      "character_id": "suspect_tobias",
-      "text": "Nora was somewhere west of Tobias."
+      "character_id": "suspect_greta",
+      "text": "Nora was somewhere west of Greta."
     },
     {
       "owner": "suspect_tobias",
-      "type": "north_of_character",
-      "character_id": "suspect_nora",
-      "text": "Tobias was somewhere north of Nora."
+      "type": "different_room_from_character",
+      "character_id": "victim_silas",
+      "text": "Tobias was not in the same room as Silas."
+    },
+    {
+      "owner": "suspect_tobias",
+      "type": "not_beside_object",
+      "object_id": "supply_crate",
+      "text": "Tobias was not beside the supply crate."
     },
     {
       "owner": "suspect_greta",
-      "type": "west_of_character",
-      "character_id": "victim_silas",
-      "text": "Greta was somewhere west of Silas."
+      "type": "north_of_character",
+      "character_id": "suspect_nora",
+      "text": "Greta was somewhere north of Nora."
+    },
+    {
+      "owner": "suspect_greta",
+      "type": "east_of_object",
+      "object_id": "supply_crate",
+      "text": "Greta was somewhere east of the supply crate."
     }
   ],
   "solution": {
-    "suspect_greta": "A1",
-    "suspect_nora": "C4",
-    "suspect_tobias": "D3",
-    "victim_silas": "B2"
+    "suspect_greta": "C2",
+    "suspect_nora": "B4",
+    "suspect_tobias": "A3",
+    "victim_silas": "D1"
   },
   "killer_id": "suspect_greta",
   "author": "Enigmic Cog",

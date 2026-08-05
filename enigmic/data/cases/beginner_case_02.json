@@ -78,8 +78,16 @@
   ],
   "walls": [
     [
+      "A1",
+      "B1"
+    ],
+    [
       "B1",
       "C1"
+    ],
+    [
+      "C3",
+      "C4"
     ],
     [
       "B4",
@@ -125,39 +133,51 @@
     {
       "owner": "victim_opal",
       "type": "north_of_character",
-      "character_id": "suspect_ida",
-      "text": "Opal was found somewhere north of Ida."
+      "character_id": "suspect_hugo",
+      "text": "Opal was found somewhere north of Hugo."
+    },
+    {
+      "owner": "victim_opal",
+      "type": "different_room_from_character",
+      "character_id": "suspect_hugo",
+      "text": "Opal was found not in the same room as Hugo."
+    },
+    {
+      "owner": "victim_opal",
+      "type": "not_beside_object",
+      "object_id": "samovar",
+      "text": "Opal was found not beside the silver samovar."
+    },
+    {
+      "owner": "suspect_hugo",
+      "type": "east_of_character",
+      "character_id": "victim_opal",
+      "text": "Hugo was somewhere east of Opal."
     },
     {
       "owner": "suspect_hugo",
       "type": "south_of_character",
-      "character_id": "victim_opal",
-      "text": "Hugo was somewhere south of Opal."
-    },
-    {
-      "owner": "suspect_hugo",
-      "type": "west_of_character",
       "character_id": "suspect_felix",
-      "text": "Hugo was somewhere west of Felix."
+      "text": "Hugo was somewhere south of Felix."
     },
     {
       "owner": "suspect_ida",
-      "type": "east_of_character",
-      "character_id": "victim_opal",
-      "text": "Ida was somewhere east of Opal."
+      "type": "west_of_character",
+      "character_id": "suspect_felix",
+      "text": "Ida was somewhere west of Felix."
     },
     {
       "owner": "suspect_felix",
-      "type": "north_of_character",
-      "character_id": "suspect_hugo",
-      "text": "Felix was somewhere north of Hugo."
+      "type": "east_of_object",
+      "object_id": "cake_stand",
+      "text": "Felix was somewhere east of the cake stand."
     }
   ],
   "solution": {
-    "suspect_felix": "B3",
-    "suspect_hugo": "A4",
-    "suspect_ida": "D2",
-    "victim_opal": "C1"
+    "suspect_felix": "D3",
+    "suspect_hugo": "C4",
+    "suspect_ida": "A2",
+    "victim_opal": "B1"
   },
   "killer_id": "suspect_ida",
   "author": "Enigmic Cog",

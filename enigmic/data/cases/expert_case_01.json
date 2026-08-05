@@ -195,8 +195,16 @@
       "E1"
     ],
     [
+      "E1",
+      "F1"
+    ],
+    [
       "D2",
       "E2"
+    ],
+    [
+      "A3",
+      "B3"
     ],
     [
       "C3",
@@ -211,6 +219,10 @@
       "G5"
     ],
     [
+      "B5",
+      "C5"
+    ],
+    [
       "D5",
       "D6"
     ],
@@ -221,6 +233,14 @@
     [
       "B6",
       "B7"
+    ],
+    [
+      "C6",
+      "D6"
+    ],
+    [
+      "G6",
+      "H6"
     ],
     [
       "F7",
@@ -297,69 +317,33 @@
   "clues": [
     {
       "owner": "victim_elias",
-      "type": "west_of_character",
-      "character_id": "suspect_dagny",
-      "text": "Elias was found somewhere west of Dagny."
-    },
-    {
-      "owner": "victim_elias",
-      "type": "north_of_character",
-      "character_id": "suspect_ferdinand",
-      "text": "Elias was found somewhere north of Ferdinand."
-    },
-    {
-      "owner": "victim_elias",
       "type": "east_of_character",
-      "character_id": "suspect_henrik",
-      "text": "Elias was found somewhere east of Henrik."
+      "character_id": "suspect_casimir",
+      "text": "Elias was found somewhere east of Casimir."
     },
     {
-      "owner": "suspect_adele",
-      "type": "north_of_character",
-      "character_id": "victim_elias",
-      "text": "Adele was somewhere north of Elias."
-    },
-    {
-      "owner": "suspect_adele",
+      "owner": "victim_elias",
       "type": "west_of_character",
-      "character_id": "victim_elias",
-      "text": "Adele was somewhere west of Elias."
+      "character_id": "suspect_giselle",
+      "text": "Elias was found somewhere west of Giselle."
     },
     {
       "owner": "suspect_adele",
-      "type": "south_of_character",
-      "character_id": "suspect_dagny",
-      "text": "Adele was somewhere south of Dagny."
+      "type": "in_row",
+      "row": 2,
+      "text": "Adele was in row 2."
     },
     {
       "owner": "suspect_adele",
-      "type": "north_of_character",
-      "character_id": "suspect_henrik",
-      "text": "Adele was somewhere north of Henrik."
-    },
-    {
-      "owner": "suspect_casimir",
-      "type": "west_of_character",
-      "character_id": "victim_elias",
-      "text": "Casimir was somewhere west of Elias."
+      "type": "east_of_character",
+      "character_id": "suspect_imke",
+      "text": "Adele was somewhere east of Imke."
     },
     {
       "owner": "suspect_casimir",
       "type": "south_of_character",
-      "character_id": "suspect_adele",
-      "text": "Casimir was somewhere south of Adele."
-    },
-    {
-      "owner": "suspect_casimir",
-      "type": "east_of_character",
-      "character_id": "suspect_adele",
-      "text": "Casimir was somewhere east of Adele."
-    },
-    {
-      "owner": "suspect_casimir",
-      "type": "east_of_character",
-      "character_id": "suspect_ferdinand",
-      "text": "Casimir was somewhere east of Ferdinand."
+      "character_id": "victim_elias",
+      "text": "Casimir was somewhere south of Elias."
     },
     {
       "owner": "suspect_casimir",
@@ -375,63 +359,72 @@
     },
     {
       "owner": "suspect_dagny",
-      "type": "north_of_character",
-      "character_id": "suspect_ferdinand",
-      "text": "Dagny was somewhere north of Ferdinand."
-    },
-    {
-      "owner": "suspect_ferdinand",
-      "type": "west_of_character",
-      "character_id": "suspect_giselle",
-      "text": "Ferdinand was somewhere west of Giselle."
-    },
-    {
-      "owner": "suspect_ferdinand",
-      "type": "south_of_character",
-      "character_id": "suspect_henrik",
-      "text": "Ferdinand was somewhere south of Henrik."
-    },
-    {
-      "owner": "suspect_giselle",
-      "type": "south_of_character",
-      "character_id": "victim_elias",
-      "text": "Giselle was somewhere south of Elias."
-    },
-    {
-      "owner": "suspect_giselle",
-      "type": "west_of_character",
-      "character_id": "suspect_dagny",
-      "text": "Giselle was somewhere west of Dagny."
-    },
-    {
-      "owner": "suspect_henrik",
       "type": "east_of_character",
-      "character_id": "suspect_ferdinand",
-      "text": "Henrik was somewhere east of Ferdinand."
-    },
-    {
-      "owner": "suspect_henrik",
-      "type": "west_of_character",
       "character_id": "suspect_giselle",
-      "text": "Henrik was somewhere west of Giselle."
+      "text": "Dagny was somewhere east of Giselle."
+    },
+    {
+      "owner": "suspect_dagny",
+      "type": "in_same_room_as_object",
+      "object_id": "grand_piano",
+      "text": "Dagny was in the same room as the grand piano."
+    },
+    {
+      "owner": "suspect_ferdinand",
+      "type": "west_of_character",
+      "character_id": "suspect_henrik",
+      "text": "Ferdinand was somewhere west of Henrik."
+    },
+    {
+      "owner": "suspect_giselle",
+      "type": "not_in_room",
+      "room_id": "kitchen",
+      "text": "Giselle was not in the Kitchen."
     },
     {
       "owner": "suspect_henrik",
-      "type": "west_of_character",
-      "character_id": "suspect_imke",
-      "text": "Henrik was somewhere west of Imke."
+      "type": "any_of",
+      "constraints": [
+        {
+          "type": "in_room",
+          "room_id": "kitchen"
+        },
+        {
+          "type": "in_room",
+          "room_id": "great_gallery"
+        }
+      ],
+      "text": "Henrik was either in the Kitchen or the Great Gallery."
     },
     {
-      "owner": "suspect_imke",
-      "type": "west_of_character",
-      "character_id": "suspect_adele",
-      "text": "Imke was somewhere west of Adele."
+      "owner": "suspect_henrik",
+      "type": "south_of_character",
+      "character_id": "suspect_casimir",
+      "text": "Henrik was somewhere south of Casimir."
     },
     {
-      "owner": "suspect_imke",
+      "owner": "suspect_henrik",
       "type": "north_of_character",
-      "character_id": "suspect_henrik",
-      "text": "Imke was somewhere north of Henrik."
+      "character_id": "suspect_ferdinand",
+      "text": "Henrik was somewhere north of Ferdinand."
+    },
+    {
+      "owner": "suspect_imke",
+      "type": "not_beside_object",
+      "object_id": "banquet_table",
+      "text": "Imke was not beside the banquet table."
+    },
+    {
+      "owner": "suspect_imke",
+      "type": "east_of_object",
+      "object_id": "globe_stand",
+      "text": "Imke was somewhere east of the globe stand."
+    },
+    {
+      "owner": "suspect_imke",
+      "type": "beside_object",
+      "object_id": "suit_of_armor",
+      "text": "Imke was right beside the suit of armor."
     }
   ],
   "solution": {
