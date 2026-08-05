@@ -10,7 +10,6 @@ application-command conversion, component limits, and embed limits.
 from __future__ import annotations
 
 import asyncio
-import warnings
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -227,13 +226,15 @@ class TestViewLimits:
         )
         assert len(modal.title) <= MAX_MODAL_TITLE
         for item in modal.children:
-            with warnings.catch_warnings():
-                # discord.py 2.7 deprecates the TextInput.label accessor; the
-                # constructor argument this cog uses stays supported.
-                warnings.simplefilter("ignore", DeprecationWarning)
-                label = item.label
-            assert len(label) <= MAX_INPUT_LABEL
-            assert len(item.placeholder or "") <= MAX_OPTION_TEXT
+            # Read the wire payload instead of the deprecated `.label`
+            # accessor. Suppressing the warning is not an option: discord.py's
+            # warn_deprecated() sets simplefilter("always") itself right
+            # before warning, so an outer "ignore" filter is always defeated.
+            # The payload is also the truer assertion - it is literally what
+            # Discord receives.
+            payload = item.to_component_dict()
+            assert len(payload["label"]) <= MAX_INPUT_LABEL
+            assert len(payload.get("placeholder") or "") <= MAX_OPTION_TEXT
 
 
 @pytest.mark.parametrize("case", BUNDLED_CASES, ids=CASE_IDS)

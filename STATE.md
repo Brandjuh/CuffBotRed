@@ -1,0 +1,59 @@
+# CuffBotRed — Project State
+
+> Written by the latest session. Claims, not truth — run the Verification block
+> before building on anything here.
+
+**Last updated:** Session 138 · 2026-08-05
+**Phase:** Enigmic taken over and verified healthy. Repo scaffolding (this file,
+the session log, CLAUDE.md) established.
+
+## Verification block — run before trusting the rest
+
+| Check | Command | Expected |
+|---|---|---|
+| History matches the log | `git log --oneline -5` | Matches latest `SESSION_LOG.md` entries |
+| Pure tier (no Red) | `python -m venv venv && venv/bin/pip install pytest pillow && venv/bin/python -m pytest enigmic/tests -q` | 275 pass, 1 skipped (the Discord layer skips without discord.py) |
+| Full tier (with Red) | `venv/bin/pip install "Red-DiscordBot>=3.5.0" && venv/bin/python -m pytest enigmic/tests -q` | **330 pass, 0 warnings from our code** |
+| Cog loads | `venv/bin/python -c "from enigmic.enigmic import Enigmic; print(len(Enigmic.__cog_commands__))"` | `44` |
+| CI | `.github/workflows/tests.yml` | Two tiers: pure (3.10/3.11/3.12, asserts Red absent) + with-Red (3.11) |
+
+## What exists (verified S138 · 2026-08-05)
+
+- **Cog `enigmic`** — an original murder-mystery deduction puzzle (~6,200 lines
+  source, ~2,500 lines tests). Grid placement game: one character per row and
+  column, walkable cells only, clue satisfaction; the murderer is the lone
+  suspect sharing the victim's room. Eight solver-validated bundled cases, a
+  daily case, solver-powered hints (eliminate → forced placement → reveal),
+  statistics, leaderboards, admin-importable custom cases, Pillow-rendered
+  boards. 44 commands under `[p]enigmic` (aliases `enigma`, `crimepuzzle`,
+  `detective`) + `[p]enigmicset` admin group. Requires Red ≥ 3.5.0,
+  Python ≥ 3.10, Pillow.
+- Built by a prior Claude session in 6 commits (API review + runtime audit
+  included); taken over in S138 with the full suite verified under real
+  redbot 3.5.24 / discord.py 2.7.1.
+
+## Environment facts
+
+- Verified in the takeover container: Python 3.11.15; `pip install
+  Red-DiscordBot` works through the proxy; full suite runs in ~5 s.
+- discord.py 2.7 deprecates the `TextInput.label` accessor. Its
+  `warn_deprecated()` sets `simplefilter("always")` itself right before
+  warning, so an outer "ignore" filter can NEVER suppress it — read
+  `to_component_dict()` (the wire payload) instead of the accessor. (S138,
+  fixed in `test_cog_integration.py`.)
+- The owner's live bot is a Red instance on their machine; this repo reaches it
+  via `[p]repo add` + `[p]cog update`. There is no self-update chain to
+  maintain here — Red's Downloader IS the update chain.
+
+## Open problems / blockers
+
+- None known. The owner's queued feature wishes from the CuffBot era (steal
+  rework, chat-kill announcement, US timezone aliases) are suspended pending
+  their re-statement as Red-cog work — do not resurrect them unasked.
+
+## Resume point
+
+No scheduled work. Next session: take the owner's next request; otherwise
+verify this block and say so. When adding a SECOND cog, mirror enigmic's
+structure (pure logic importable without Red; two-tier tests; README per cog;
+repo-root README table updated).
