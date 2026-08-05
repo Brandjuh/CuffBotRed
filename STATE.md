@@ -3,17 +3,17 @@
 > Written by the latest session. Claims, not truth — run the Verification block
 > before building on anything here.
 
-**Last updated:** Session 140 · 2026-08-05
-**Phase:** Enigmic taken over, verified healthy, and installable with zero friction:
-`[p]repo add cuffbotred <url>` needs no branch argument.
+**Last updated:** Session 141 · 2026-08-05
+**Phase:** Two cogs: `enigmic` (the game) and `updater` (S141 — merges land on the
+bot by themselves; the owner's local-path install self-updates every 15 minutes).
 
 ## Verification block — run before trusting the rest
 
 | Check | Command | Expected |
 |---|---|---|
 | History matches the log | `git log --oneline -5` | Matches latest `SESSION_LOG.md` entries |
-| Pure tier (no Red) | `python -m venv venv && venv/bin/pip install pytest pillow && venv/bin/python -m pytest enigmic/tests -q` | 275 pass, 1 skipped (the Discord layer skips without discord.py) |
-| Full tier (with Red) | `venv/bin/pip install "Red-DiscordBot>=3.5.0" && venv/bin/python -m pytest enigmic/tests -q` | **330 pass, 0 warnings from our code** |
+| Pure tier (no Red) | `python -m venv venv && venv/bin/pip install pytest pillow && venv/bin/python -m pytest -q` | 289 pass (275 enigmic + 14 updater core), skips = the Discord layers |
+| Full tier (with Red) | `venv/bin/pip install "Red-DiscordBot>=3.5.0" && venv/bin/python -m pytest -q` | **353 pass** (330 enigmic + 23 updater), 0 warnings from our code |
 | Cog loads | `venv/bin/python -c "from enigmic.enigmic import Enigmic; print(len(Enigmic.__cog_commands__))"` | `44` |
 | CI | `.github/workflows/tests.yml` | Two tiers: pure (3.10/3.11/3.12, asserts Red absent) + with-Red (3.11) |
 
@@ -45,7 +45,20 @@
   via `[p]repo add` + `[p]cog update`. There is no self-update chain to
   maintain here — Red's Downloader IS the update chain.
 
-## ⚠️ How the owner actually deploys (S140) — LOCAL cog, not the Downloader
+## How updates reach the bot (S141) — the `updater` cog
+
+The S140 consequence ("merges do not reach the bot by themselves") is CLOSED:
+the `updater` cog checks GitHub every 15 minutes, downloads new commits (the
+exact sha, never a moving branch), byte-compiles as a gate, swaps atomically
+with restorable backups, reloads managed cogs (itself LAST, detached — a
+self-reload tears down the cog and cancels the loop task, so it fires only
+after the sha is stored and the result recorded), and announces in the
+configured channel. A refused update keeps the old code and is retried next
+tick because the sha is only stored after a successful swap. Owner surface:
+`[p]cogupdater status/check/channel/interval/enable`. Shipping a change now
+ends at MERGE — nothing to hand the owner.
+
+## How the owner deploys (S140, superseded by S141 for updates) — LOCAL cog, not the Downloader
 
 The owner installs Enigmic as a **local cog**: the `enigmic/` folder copied into
 a cog directory on the bot machine, registered once with `[p]addpath`, loaded

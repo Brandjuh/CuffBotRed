@@ -83,3 +83,38 @@ and still correct if the Downloader route is ever used), but it no longer
 carries the update path.
 
 **Handoff:** no scheduled work.
+
+## Session 141 — 2026-08-05
+
+**Goal:** owner — *"Ik wil de route dat jij hem er gewoon zelf opzet. Zoals je
+de rest ook hebt gedaan."* The CuffBot-era experience: merges land on the bot
+by themselves.
+
+**Built: the `updater` cog** — the Red-flavoured rebuild of the old bot's
+S127 updater, shaped for the owner's LOCAL cog-path install (no Downloader,
+no repo add). Pure mechanics in `updater/core.py` (stdlib only): GitHub-shaped
+archive extraction restricted to managed packages with loud rejection of
+traversal/absolute/symlink members, a byte-compile gate, same-filesystem
+atomic swaps with restorable backups, and batch restore when a later swap
+fails. The cog (`updater/updater.py`): 15-minute tick (first after 2 minutes,
+which also CONVERGES a hand-delivered zip onto main), exact-sha archive
+downloads, best-effort pip for `info.json` requirements (reported, never
+fatal), reload of loaded managed cogs, announcements with no pings, and an
+owner group `[p]cogupdater` (status/check/channel/interval/enable).
+
+**The design flaw the tests caught before it shipped:** the self-reload was
+scheduled inside the apply step, and every later `await` could hand the loop
+to it — in real Red the self-unload cancels the updater's own task, so the
+update could die before storing the sha. Restructured: swap → store sha →
+reload others → announce → record → THEN schedule the detached self-reload,
+with a test pinning that nothing self-reloads before `check_once` returns.
+
+**Verification:** pure tier 289, full tier **353 pass**; **9/9 mutations
+killed** (compile gate off, traversal tolerated, swap without restore,
+refused-update-stores-sha, in-band self-reload, missing package skipped,
+restore skipped, reload failure swallowed, empty-sha trigger). CI now runs
+the whole repo (`python -m pytest`) in both tiers instead of enigmic only.
+
+**Handoff:** after THIS PR merges, the delivery loop is closed end to end:
+merge → ≤15 min → bot updated and reloaded. The owner performs one last
+manual delivery (the zip now includes `updater/`) and never again.

@@ -30,7 +30,7 @@ jobs:
           print("Neither discord nor redbot is installed, as expected.")
           PY
       - name: Run the test suite
-        run: python -m pytest enigmic/tests -q
+        run: python -m pytest -q
 
   with-red:
     # The Discord layer is only exercisable when Red is present.
@@ -46,4 +46,4 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pytest pillow "Red-DiscordBot>=3.5.0"
       - name: Run the test suite
-        run: python -m pytest enigmic/tests -q
+        run: python -m pytest -q
