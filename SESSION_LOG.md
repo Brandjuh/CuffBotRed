@@ -140,12 +140,14 @@ replacement alias (it could collide just as invisibly). README updated.
 **Verification on the Pi:** pure tier 289 pass; with Red installed **353
 pass**; cog loads with 44 commands — all matching STATE.md's expected values.
 
-**The blocker — this machine cannot push.** No `gh`, no PAT, no SSH key
-(probed all three). Committed locally on `claude/s142-drop-detective-alias`.
-⚠️ Consequence: if the `updater` cog is loaded, its converge-onto-main will
-REVERT the alias fix on the bot every 15 minutes until this commit lands on
-GitHub main. Recorded in `STATE.md → Open problems`; handed the owner the
-push options.
+**The blocker that resolved mid-session — push access.** At first this
+machine had no `gh`, no PAT, no SSH key (probed all three), so the fix was
+committed locally with a recorded warning that the `updater` cog's
+converge-onto-main would keep reverting it. Then the owner said *"Installeer
+GH en push het"*: `gh` 2.23 installed via apt, owner authenticated in-session
+(`gh auth login`, logged in as Brandjuh), `gh auth setup-git` wired in.
+Pushed the branch, opened PR #6, CI green in both tiers, self-merged
+(`99ba120`), fast-forwarded local `main`. The bot machine can now run the
+full ship ritual itself.
 
-**Handoff:** ship the S142 commit as soon as push access exists (PR → CI →
-self-merge per the standing mandate).
+**Handoff:** no scheduled work.

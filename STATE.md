@@ -43,9 +43,10 @@ S142 runs ON the bot machine itself (`~/redcogs` is now a git checkout) — see
   `~/redcogs`). `~/redcogs` is now a full git checkout of this repo (S142
   replaced the loose S140-style folder copy), so the working tree doubles as
   the deployed cog path. The venv lives at `~/redcogs/venv` (gitignored).
-  **This machine has NO GitHub push credentials** — no `gh`, no PAT, no SSH
-  key. Sessions here can commit locally but cannot push; shipping needs the
-  owner to add credentials or push from elsewhere.
+  **This machine CAN push** (since late S142): `gh` 2.23 installed via apt,
+  authenticated as Brandjuh (`gh auth login` run by the owner in-session),
+  `gh auth setup-git` wired as the credential helper — the full ship ritual
+  (push → PR → CI → self-merge) works from here.
 - discord.py 2.7 deprecates the `TextInput.label` accessor. Its
   `warn_deprecated()` sets `simplefilter("always")` itself right before
   warning, so an outer "ignore" filter can NEVER suppress it — read
@@ -100,20 +101,15 @@ workflow and the legacy branch — the mirror would otherwise recreate it.
 
 ## Open problems / blockers
 
-- **S142's commit is LOCAL-ONLY** (branch `claude/s142-drop-detective-alias`
-  on the bot machine): the `detective` alias was removed because it collides
-  with another command on the owner's bot. ⚠️ If the `updater` cog is loaded,
-  its 15-minute converge-onto-main WILL revert the local file change until
-  this commit reaches GitHub main. Ship it as soon as push access exists
-  (owner adds a PAT/SSH key/`gh auth`, or pushes from another machine), then
-  PR → CI green → merge per the standing mandate. The owner's queued feature wishes from the CuffBot era (steal
+- None known. (The S142 local-only-commit blocker is RESOLVED: the owner ran
+  `gh auth login` in-session, PR #6 merged with CI green, local `main`
+  fast-forwarded — repo and deployed files agree again.) The owner's queued feature wishes from the CuffBot era (steal
   rework, chat-kill announcement, US timezone aliases) are suspended pending
   their re-statement as Red-cog work — do not resurrect them unasked.
 
 ## Resume point
 
-Ship the S142 local commit (see "Open problems") the moment push access
-exists. Otherwise no scheduled work. Next session: take the owner's next request; otherwise
+No scheduled work. Next session: take the owner's next request; otherwise
 verify this block and say so. When adding a SECOND cog, mirror enigmic's
 structure (pure logic importable without Red; two-tier tests; README per cog;
 repo-root README table updated).
