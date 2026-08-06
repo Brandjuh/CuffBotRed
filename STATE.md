@@ -3,19 +3,21 @@
 > Written by the latest session. Claims, not truth — run the Verification block
 > before building on anything here.
 
-**Last updated:** Session 142 · 2026-08-05
+**Last updated:** Session 143 · 2026-08-06
 **Phase:** Two cogs: `enigmic` (the game) and `updater` (S141 — merges land on the
 bot by themselves; the owner's local-path install self-updates every 15 minutes).
-S142 runs ON the bot machine itself (`~/redcogs` is now a git checkout) — see
-"Environment facts" and "Open problems".
+S142+ run ON the bot machine itself (`~/redcogs` is now a git checkout) — see
+"Environment facts" and "Open problems". S143 added hand-drawn object
+pictograms (`enigmic/icons.py`) — objects render as line-art icons instead of
+lettered chips, with the chip as fallback for unmatched custom objects.
 
 ## Verification block — run before trusting the rest
 
 | Check | Command | Expected |
 |---|---|---|
 | History matches the log | `git log --oneline -5` | Matches latest `SESSION_LOG.md` entries |
-| Pure tier (no Red) | `python -m venv venv && venv/bin/pip install pytest pillow && venv/bin/python -m pytest -q` | 289 pass (275 enigmic + 14 updater core), skips = the Discord layers |
-| Full tier (with Red) | `venv/bin/pip install "Red-DiscordBot>=3.5.0" && venv/bin/python -m pytest -q` | **353 pass** (330 enigmic + 23 updater), 0 warnings from our code |
+| Pure tier (no Red) | `python -m venv venv && venv/bin/pip install pytest pillow && venv/bin/python -m pytest -q` | 335 pass (321 enigmic + 14 updater core), skips = the Discord layers |
+| Full tier (with Red) | `venv/bin/pip install "Red-DiscordBot>=3.5.0" && venv/bin/python -m pytest -q` | **399 pass** (376 enigmic + 23 updater), 0 warnings from our code — but see the updater flake under Open problems |
 | Cog loads | `venv/bin/python -c "from enigmic.enigmic import Enigmic; print(len(Enigmic.__cog_commands__))"` | `44` |
 | CI | `.github/workflows/tests.yml` | Two tiers: pure (3.10/3.11/3.12, asserts Red absent) + with-Red (3.11) |
 
@@ -30,7 +32,9 @@ S142 runs ON the bot machine itself (`~/redcogs` is now a git checkout) — see
   boards. 44 commands under `[p]enigmic` (aliases `enigma`, `crimepuzzle`;
   the `detective` alias was DROPPED in S142 — it collided with another
   command on the owner's bot) + `[p]enigmicset` admin group. Requires
-  Red ≥ 3.5.0, Python ≥ 3.10, Pillow.
+  Red ≥ 3.5.0, Python ≥ 3.10, Pillow. Since S143 objects render as
+  hand-drawn line-art pictograms (`icons.py`: 20 keyword-matched kinds,
+  board + legend); an unmatched custom object keeps the lettered chip.
 - Built by a prior Claude session in 6 commits (API review + runtime audit
   included); taken over in S138 with the full suite verified under real
   redbot 3.5.24 / discord.py 2.7.1.
@@ -101,7 +105,14 @@ workflow and the legacy branch — the mirror would otherwise recreate it.
 
 ## Open problems / blockers
 
-- None known. (The S142 local-only-commit blocker is RESOLVED: the owner ran
+- **Updater tests are order-sensitive on the Pi (S143):** in a full-repo run,
+  1–2 of `updater/tests/test_cog.py` fail (`test_reload_failure_is_announced_
+  not_swallowed`, `test_unloaded_package_files_update_without_a_reload`) yet
+  pass in isolation, and the failing set varies between runs — test pollution,
+  not a code defect. Pre-exists S143 (reproduced on clean main). CI was green
+  on every merge, so it may be Pi-specific ordering. Worth a dedicated fix
+  session; do NOT paper over it by reordering tests.
+- (The S142 local-only-commit blocker is RESOLVED: the owner ran
   `gh auth login` in-session, PR #6 merged with CI green, local `main`
   fast-forwarded — repo and deployed files agree again.) The owner's queued feature wishes from the CuffBot era (steal
   rework, chat-kill announcement, US timezone aliases) are suspended pending
