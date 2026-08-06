@@ -12,7 +12,11 @@ suspect alone with the victim in the same room.
 ## Gameplay
 
 1. Start a case with `[p]enigmic start`. The bot posts a rendered board
-   image with the story, the character list, and all clues.
+   image with the story, the character list, and all clues. Objects render
+   as hand-drawn pictograms (a piano, a fireplace, a wine rack, …) matched
+   on the object's name; the legend pairs each pictogram with its name. A
+   custom-case object whose name matches no pictogram falls back to a small
+   lettered chip.
 2. Select a character from the dropdown, press **Place**, and enter a
    coordinate such as `B4` (column letter + row number; `A1` is top-left).
 3. Use the rules to deduce positions:

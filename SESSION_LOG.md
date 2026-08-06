@@ -151,3 +151,41 @@ Pushed the branch, opened PR #6, CI green in both tiers, self-merged
 full ship ritual itself.
 
 **Handoff:** no scheduled work.
+
+## Session 143 — 2026-08-06
+
+**Goal:** owner — *"Enigmic ziet er een beetje saai uit. Objects worden als
+object getypt, waarom niet een zelf gemaakt grafisch icoontje?"* Replace the
+lettered object chips with drawn pictograms.
+
+**Delivered — `enigmic/icons.py`:** 20 hand-drawn line-art pictograms
+(table, clock, telescope, piano, fireplace, crate, chest, armor, rack, wine
+rack, globe, kettle, bust, painting, podium, font, spotlight, trophy, press,
+cake) painted with Pillow primitives in unit coordinates, so one painter
+serves both the board (blocking objects centered at 60% of the cell,
+walkable ones tucked bottom-right at 34%) and the legend (20 px). Matching
+is keyword-based on `f"{id} {name}"`, first match wins, the specific before
+the generic ("crated painting" → painting, not crate). The legend's
+"Objects:" text line became graphical rows: pictogram + name, wrapped to the
+board width. **Fallback preserved:** an unmatched custom object keeps the
+classic symbol chip (board and legend), so exotic cases cannot break.
+
+**Why the wine rack got its own icon:** ski rack and wine rack both mapped
+to the generic lattice and appear TOGETHER on hard_case_01 — clues reference
+objects by name, so two identical icons on one board would be ambiguous.
+Wine rack now renders shelves with bottles seen end-on.
+
+**Verification:** all 8 bundled boards rendered and visually inspected
+(three of them read back as images in-session); every bundled object
+resolves to a pictogram (pinned by test); 46 new tests in
+`test_icons.py` (matcher order, case-insensitivity, painter registry
+completeness, every painter leaves a mark at 64 px AND 20 px, unknown kind
+raises). Full tier on the Pi: 399 collected for enigmic+updater, enigmic
+376/376 green.
+
+**Recorded, not caused by S143:** `updater/tests/test_cog.py` is
+order-sensitive on the Pi — 1–2 failures in a full-repo run that pass in
+isolation and vary between runs; reproduced on clean main before my change.
+See STATE.md → Open problems.
+
+**Handoff:** none beyond the open problem above.

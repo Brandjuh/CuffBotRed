@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .constraints import CaseGeometry
 from .coordinates import Cell
+from .icons import draw_object_icon, icon_kind
 from .models import Case
 
 # Cell geometry ------------------------------------------------------------
@@ -68,6 +69,11 @@ _VICTIM_FILL = (45, 45, 45)
 _VICTIM_TEXT = (255, 255, 255)
 _X_COLOR = (110, 110, 110)
 _NOTE_COLOR = (170, 60, 60)
+_OBJECT_FILL = (235, 228, 214)
+
+#: legend icon geometry: a small square pictogram in front of each object name.
+_LEGEND_ICON = 20
+_LEGEND_ROW_H = 26
 
 _FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -156,17 +162,46 @@ def _wrap_line(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont,
     return lines or [""]
 
 
+def _legend_object_entries(case: Case) -> list[tuple[str | None, str, str]]:
+    """(icon kind, chip symbol, label) per object shown in the legend."""
+    entries = [
+        (
+            icon_kind(obj.id, obj.name),
+            obj.symbol or obj.id[:2].upper(),
+            obj.name[:40],
+        )
+        for obj in case.objects[:_MAX_LEGEND_OBJECTS]
+    ]
+    hidden = len(case.objects) - len(entries)
+    if hidden > 0:
+        entries.append((None, "", f"+{hidden} more"))
+    return entries
+
+
+def _layout_legend_entries(
+    measurer: ImageDraw.ImageDraw,
+    entries: list[tuple[str | None, str, str]],
+    font: ImageFont.ImageFont,
+    max_width: int,
+) -> list[list[tuple[str | None, str, str]]]:
+    """Wrap the object entries into rows that fit within ``max_width``."""
+    rows: list[list[tuple[str | None, str, str]]] = []
+    current: list[tuple[str | None, str, str]] = []
+    x = 0.0
+    for entry in entries:
+        width = _LEGEND_ICON + 6 + measurer.textlength(entry[2], font=font) + 18
+        if current and x + width > max_width:
+            rows.append(current)
+            current, x = [], 0.0
+        current.append(entry)
+        x += width
+    if current:
+        rows.append(current)
+    return rows
+
+
 def _legend_lines(case: Case) -> list[str]:
     lines: list[str] = []
-    if case.objects:
-        shown_objects = [
-            f"{obj.symbol or obj.id[:2].upper()} = {obj.name[:40]}"
-            for obj in case.objects[:_MAX_LEGEND_OBJECTS]
-        ]
-        hidden = len(case.objects) - len(shown_objects)
-        if hidden > 0:
-            shown_objects.append(f"+{hidden} more")
-        lines.append("Objects: " + ", ".join(shown_objects))
     if case.cell_features:
         features = sorted({name for names in case.cell_features.values() for name in names})
         shown = [f.replace("_", " ") for f in features[:_MAX_LEGEND_FEATURES]]
@@ -198,7 +233,12 @@ def _draw_background(case: Case, geometry: CaseGeometry) -> Image.Image:
         for wrapped in _wrap_line(measurer, raw, legend_font,
                                   width - _MARGIN_LEFT - _MARGIN_RIGHT)
     ][:_MAX_LEGEND_LINES]
-    legend_height = _LEGEND_PAD * 2 + len(legend_lines) * 20
+    object_rows = _layout_legend_entries(
+        measurer, _legend_object_entries(case), legend_font,
+        width - _MARGIN_LEFT - _MARGIN_RIGHT,
+    )
+    legend_height = (_LEGEND_PAD * 2 + len(object_rows) * _LEGEND_ROW_H
+                     + len(legend_lines) * 20)
     height = _MARGIN_TOP + board_px + legend_height + 8
 
     image = Image.new("RGB", (width, height), (250, 250, 250))
@@ -297,13 +337,39 @@ def _draw_background(case: Case, geometry: CaseGeometry) -> Image.Image:
             name = name[: max_chars - 1] + "."
         draw.text((x0 + 5, y0 + 3), name, font=small_font, fill=_TEXT_MUTED)
 
-    # Object symbols.  A blocking object owns its cell, so it is drawn in the
-    # middle; a walkable object shares the cell with a possible character
-    # token, so it is tucked into the bottom-right corner where the round
-    # token cannot cover it (feature initials use bottom-left, notes use
+    # Objects.  Recognized objects render as a line-art pictogram on a light
+    # backing plate; anything the keyword matcher does not know keeps the
+    # classic lettered chip, so custom cases can never break.  A blocking
+    # object owns its cell, so it is drawn in the middle; a walkable object
+    # shares the cell with a possible character token, so it is tucked into
+    # the bottom-right corner (feature initials use bottom-left, notes use
     # top-right, room labels use top-left).
     for game_object in case.objects:
         x0, y0, x1, y1 = _cell_box(game_object.cell, cell_px)
+        kind = icon_kind(game_object.id, game_object.name)
+        if kind is not None:
+            side = cell_px * (0.60 if game_object.blocks_movement else 0.34)
+            if game_object.blocks_movement:
+                bx0 = x0 + (cell_px - side) / 2
+                by0 = y0 + (cell_px - side) / 2
+            else:
+                bx0 = x1 - side - 4
+                by0 = y1 - side - 4
+            draw.rounded_rectangle(
+                (bx0, by0, bx0 + side, by0 + side),
+                radius=6,
+                fill=_OBJECT_FILL,
+                outline=_TEXT_DARK,
+                width=2,
+            )
+            pad = side * 0.16
+            draw_object_icon(
+                draw,
+                (bx0 + pad, by0 + pad, bx0 + side - pad, by0 + side - pad),
+                kind,
+                color=_TEXT_DARK,
+            )
+            continue
         symbol = game_object.symbol or game_object.id[:2].upper()
         if game_object.blocks_movement:
             box_w = max(26, len(symbol) * 12 + 8)
@@ -320,15 +386,35 @@ def _draw_background(case: Case, geometry: CaseGeometry) -> Image.Image:
         draw.rounded_rectangle(
             (bx0, by0, bx0 + box_w, by0 + box_h),
             radius=5,
-            fill=(235, 228, 214),
+            fill=_OBJECT_FILL,
             outline=_TEXT_DARK,
             width=2,
         )
         _text_center(draw, (bx0 + box_w / 2, by0 + box_h / 2), symbol, font,
                      _TEXT_DARK)
 
-    # Legend.
+    # Legend: object pictograms with their names first, then the text lines.
     y = _MARGIN_TOP + board_px + _LEGEND_PAD
+    for row in object_rows:
+        x = float(_MARGIN_LEFT)
+        for kind, symbol, label in row:
+            icon_box = (x, y + (_LEGEND_ROW_H - _LEGEND_ICON) / 2,
+                        x + _LEGEND_ICON,
+                        y + (_LEGEND_ROW_H + _LEGEND_ICON) / 2)
+            if kind is not None:
+                draw_object_icon(draw, icon_box, kind, color=_TEXT_DARK)
+            elif symbol:
+                draw.rounded_rectangle(icon_box, radius=4, fill=_OBJECT_FILL,
+                                       outline=_TEXT_DARK, width=1)
+                _text_center(
+                    draw,
+                    ((icon_box[0] + icon_box[2]) / 2, (icon_box[1] + icon_box[3]) / 2),
+                    symbol[:2], _load_font(10), _TEXT_DARK,
+                )
+            draw.text((x + _LEGEND_ICON + 6, y + _LEGEND_ROW_H / 2), label,
+                      font=legend_font, fill=_TEXT_DARK, anchor="lm")
+            x += _LEGEND_ICON + 6 + draw.textlength(label, font=legend_font) + 18
+        y += _LEGEND_ROW_H
     for line in legend_lines:
         draw.text((_MARGIN_LEFT, y), line, font=legend_font, fill=_TEXT_DARK)
         y += 20
